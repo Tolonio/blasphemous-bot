@@ -1,0 +1,45 @@
+# BlasBot — bot para a Crescencia (Blasphemous 2)
+
+## Como funciona
+```
+ Blasphemous 2  <──  plugin BlasBot.dll (MelonLoader)  ──TCP 127.0.0.1:7777──>  Python (python/)
+                     • lê Penitente, chefe, hitboxes          • grava lutas
+                     • injeta botões (patch no InputManager)  • analisa ataques
+                     • controla a velocidade (timeScale)      • decide as ações
+```
+
+## 0. Instalar num PC novo (do zero)
+1. Instale o Blasphemous 2 pela Steam.
+2. Clone este repositório e dê dois cliques em **`setup.bat`**: ele acha o jogo, instala
+   MelonLoader + ModdingAPI + UIFramework + DebugMod (de `tools/`), .NET SDK 8 e Python (via winget)
+   e compila o plugin.
+3. Se ele pedir, abra o jogo **uma vez** (para o MelonLoader gerar as bibliotecas), feche e rode `build.bat`.
+4. Se a Steam Cloud não trouxer sua campanha, rode `restaurar_save.bat`.
+
+## 1. Compilar o plugin
+Feche o jogo e dê dois cliques em `build.bat`. Ele compila e já copia
+`BlasBot.dll` para `Blasphemous 2\Modding\plugins`.
+
+## 2. Atalhos dentro do jogo
+| Tecla | Função |
+|---|---|
+| F8  | liga/desliga o controle do bot |
+| F9  | velocidade 1x → 2x → 3x → 5x → 1x |
+| F10 | modo invencível (vida sempre cheia) |
+| F1/F2 | DebugMod: informações / hitboxes |
+
+## 3. Scripts (rode dentro da pasta `python`)
+| Script | Para quê |
+|---|---|
+| `python test_input.py` | teste: o bot anda, pula, ataca e dá dash? (fique num lugar seguro) |
+| `python record.py --god` | grava a luta e mostra cada ataque da Crescencia |
+| `python analyze.py` | monta o catálogo de ataques e o `attacks.json` |
+| `python rules_bot.py` | o bot luta usando `attacks.json` (`--god`, `--speed 2`) |
+
+## 4. attacks.json
+Para cada animação da chefe: `reaction` = `ignore | jump | dash_away | dash_through | parry | punish`,
+`delay` (segundos após o início da animação) e faixa de distância.
+
+## Backup
+O save original está em `backup-save/`. Para restaurar, copie o conteúdo de volta para
+`%USERPROFILE%\AppData\LocalLow\The Game Kitchen\Blasphemous 2\`.

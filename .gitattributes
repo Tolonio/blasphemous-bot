@@ -1,0 +1,6 @@
+*.bat -text
+*.ps1 -text
+*.zip binary
+*.bin binary
+*.data binary
+mem0 binary

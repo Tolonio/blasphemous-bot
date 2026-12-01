@@ -1,0 +1,5 @@
+plugin/bin/
+plugin/obj/
+plugin/Directory.Build.props
+python/__pycache__/
+*.pyc
