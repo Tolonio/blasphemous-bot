@@ -16,6 +16,19 @@
 3. Se ele pedir, abra o jogo **uma vez** (para o MelonLoader gerar as bibliotecas), feche e rode `build.bat`.
 4. Se a Steam Cloud não trouxer sua campanha, rode `restaurar_save.bat`.
 
+## 0b. Linux / Ubuntu (jogo pelo Proton)
+```bash
+sudo apt install -y dotnet-sdk-8.0 python3 unzip
+sudo apt install -y flatpak && flatpak install -y flathub com.github.Matoking.protontricks
+git clone https://github.com/Tolonio/blasphemous-bot && cd blasphemous-bot
+bash setup_linux.sh        # rode de novo depois de cada passo que ele pedir
+```
+- Na Steam: Blasphemous 2 > Propriedades > Geral > Opções de inicialização:
+  `WINEDLLOVERRIDES="version=n,b" %command%`
+- O setup instala o .NET Desktop Runtime 6 dentro do Proton (clique **Install** nas 2 janelas).
+- Depois: `bash build.sh` (compilar) e `bash bot.sh test | gravar | analisar | lutar`.
+- Save: `bash restaurar_save_linux.sh` se a Steam Cloud não trouxer a campanha.
+
 ## 1. Compilar o plugin
 Feche o jogo e dê dois cliques em `build.bat`. Ele compila e já copia
 `BlasBot.dll` para `Blasphemous 2\Modding\plugins`.

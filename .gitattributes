@@ -4,3 +4,4 @@
 *.bin binary
 *.data binary
 mem0 binary
+*.sh text eol=lf
