@@ -65,6 +65,7 @@ EP_PATH = os.path.join(OUT, "episodes.csv")
 EV_PATH = os.path.join(OUT, "events.jsonl")
 REPORT_PATH = os.path.join(OUT, "relatorio.txt")
 HEART_PATH = os.path.join(OUT, "heartbeat")
+HAZ_PATH = os.path.join(OUT, "dano_perigos.jsonl")   # cada dano + perigos ativos (para o fogo)
 SPEED_PATH = os.path.join(OUT, "speed.txt")
 TTY = sys.stdout.isatty()
 
@@ -233,6 +234,7 @@ class Trainer:
         self.next_status = 0.0
         self.no_boss_since = None
         self.ev = open(EV_PATH, "a", encoding="utf-8")
+        self.hz = open(HAZ_PATH, "a", encoding="utf-8")
         new = not os.path.exists(EP_PATH)
         self.epf = open(EP_PATH, "a", newline="", encoding="utf-8")
         self.epw = csv.writer(self.epf)
@@ -372,6 +374,15 @@ class Trainer:
         if delta > 0:
             self.ep_dmg += delta
             self.vlife -= delta
+            # registro para estudar o fogo/perigos que ficam no chão (parkour)
+            self.hz.write(json.dumps({
+                "ep": self.ep, "t": round(self.t, 3), "dmg": delta, "fam": self.tr.fam, "fase": self.tr.phase,
+                "desde": round(self.tr.since(self.t), 2), "boss_hp": boss["hp"],
+                "pen": [round(p["x"], 2), round(p["y"], 2), round(p.get("vy", 0), 2)],
+                "chefe": [round(boss["x"], 2), round(boss["y"], 2)],
+                "perigos": [[h["name"][:28], round(h["x"] - p["x"], 2), round(h["y"] - p["y"], 2),
+                             round(h["w"], 2), round(h["h"], 2)] for h in s.get("hazards", [])][:12]},
+                ensure_ascii=False, separators=(",", ":")) + "\n")
         if o is not None:
             if o["window"]:
                 o["dmg_win"] += delta
@@ -440,6 +451,7 @@ class Trainer:
             self.L.save()
             self.L.export_attacks(args.attacks)
             self.ev.flush()
+            self.hz.flush()
         if now >= self.next_report:
             self.next_report = now + 60
             self.write_report()
@@ -500,6 +512,7 @@ class Trainer:
         self.L.export_attacks(args.attacks)
         self.write_report()
         self.ev.close()
+        self.hz.close()
         self.epf.close()
 
 
