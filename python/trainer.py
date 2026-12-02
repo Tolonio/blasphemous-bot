@@ -9,7 +9,10 @@ Deixe o Penitente na arena da chefe (luta começada) e rode:
 
 Como funciona
 - O Penitente fica invencível, mas o treinador conta o dano numa "vida virtual".
-  Zerou = derrota. Chefe com 250 de vida ou menos = vitória (perto do fim, para ver todas as fases). Nos dois casos cura a chefe e recomeça.
+  Vida virtual zerou = vida perdida: só o Penitente "renasce", a CHEFE CONTINUA com a vida que tem.
+  Uma LUTA vai da chefe cheia até ela chegar a --win-hp (250 de 3750, ~7%), para o bot ver
+  todas as fases; só aí cura tudo e começa outra. Menos vidas gastas por luta = melhor.
+  A chefe nunca chega a 0 (morreria de verdade no save); o plugin ainda garante um piso (--boss-floor).
 - As animações da chefe são agrupadas por golpe (família, veja families.py):
   BS201_ATK01_boss_anticipation -> attack -> recovery são UMA ocorrência do golpe BS201_ATK01.
   Os tempos contam desde o início da ocorrência (a anticipation, que é o aviso).
@@ -22,7 +25,7 @@ Como funciona
 
 Arquivos (python/training/):
   relatorio.txt  resumo legível (atualizado a cada minuto)
-  episodes.csv   uma linha por luta
+  vidas.csv      uma linha por vida virtual (com o número da luta e a vida da chefe no fim)
   events.jsonl   uma linha por ocorrência de golpe
   learn.json     o aprendizado (para continuar depois)
   heartbeat      hora do último estado recebido (usado pelo treino_noturno.sh)
@@ -61,7 +64,7 @@ args = ap.parse_args()
 OUT = args.out
 os.makedirs(OUT, exist_ok=True)
 LEARN_PATH = os.path.join(OUT, "learn.json")
-EP_PATH = os.path.join(OUT, "episodes.csv")
+EP_PATH = os.path.join(OUT, "vidas.csv")       # uma linha por vida (virtual) do Penitente
 EV_PATH = os.path.join(OUT, "events.jsonl")
 REPORT_PATH = os.path.join(OUT, "relatorio.txt")
 HEART_PATH = os.path.join(OUT, "heartbeat")
@@ -222,7 +225,11 @@ class Trainer:
         self.last_dmg = None
         self.last_boss_hp = None
         self.vlife = None
-        self.ep = self._count_episodes()
+        self.ep = 0                  # vida virtual atual (contador global)
+        self.luta = 1                # luta atual (chefe cheia -> --win-hp)
+        self.lives_in_fight = 0
+        self.lives_per_fight = []    # vidas gastas em cada luta completa
+        self.wait_heal = True        # espera a chefe estar cheia antes de contar
         self.ep_t0 = None
         self.ep_dmg = 0
         self.ep_dealt = 0
@@ -239,19 +246,26 @@ class Trainer:
         self.epf = open(EP_PATH, "a", newline="", encoding="utf-8")
         self.epw = csv.writer(self.epf)
         if new:
-            self.epw.writerow(["luta", "resultado", "duracao_s", "dano_levado", "dano_na_chefe", "hora"])
-
-    def _count_episodes(self):
-        if not os.path.exists(EP_PATH):
-            return 0
-        with open(EP_PATH, encoding="utf-8") as f:
-            return max(0, sum(1 for _ in f) - 1)
+            self.epw.writerow(["vida", "luta", "resultado", "duracao_s", "dano_levado", "dano_na_chefe",
+                               "chefe_hp_fim", "hora"])
 
     def _load_dealt_hist(self):
+        """Continua a numeração e as estatísticas de vidas.csv."""
         if not os.path.exists(EP_PATH):
             return []
         with open(EP_PATH, encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
+        if not rows:
+            return []
+        self.ep = int(rows[-1]["vida"])
+        per = {}
+        for r in rows:
+            per.setdefault(int(r["luta"]), []).append(r["resultado"])
+        done = [k for k, v in per.items() if "V" in v]
+        self.lives_per_fight = [len(per[k]) for k in sorted(done)][-50:]
+        last = int(rows[-1]["luta"])
+        self.luta = last + 1 if rows[-1]["resultado"] == "V" else last
+        self.lives_in_fight = 0 if rows[-1]["resultado"] == "V" else len(per[last])
         self.results = [r["resultado"] for r in rows][-200:]
         return [float(r["dano_na_chefe"]) for r in rows][-200:]
 
@@ -299,19 +313,33 @@ class Trainer:
         self.ep_dealt = 0
         self.vlife = s["player"]["maxhp"]
 
-    def end_episode(self, result):
-        self.epw.writerow([self.ep, result, round(self.t - self.ep_t0, 1), self.ep_dmg, self.ep_dealt,
-                           time.strftime("%Y-%m-%d %H:%M:%S")])
+    def end_episode(self, result, boss_hp):
+        """Fim de uma VIDA. "D" = vida virtual acabou (a chefe continua como está);
+        "E" = vida durou demais (idem); "V" = chefe chegou a --win-hp: cura tudo e nova luta."""
+        self.lives_in_fight += 1
+        self.epw.writerow([self.ep, self.luta, result, round(self.t - self.ep_t0, 1), self.ep_dmg, self.ep_dealt,
+                           boss_hp, time.strftime("%Y-%m-%d %H:%M:%S")])
         self.epf.flush()
         self.results = (self.results + [result])[-200:]
         self.dealt_hist = (self.dealt_hist + [self.ep_dealt])[-200:]
-        word = {"V": "VITÓRIA", "D": "derrota", "E": "empate (tempo)"}[result]
-        print(("\n" if TTY else "") + f"  luta {self.ep}: {word}  ({self.t - self.ep_t0:.0f}s, levou {self.ep_dmg}, "
-              f"causou {self.ep_dealt})  [{time.strftime('%H:%M:%S')}]", flush=True)
-        self.close_occ()
-        self.tr = Tracker()
-        self.bot.input()
-        self.bot.heal(player=True, boss=True)        # recomeça a luta
+        now = time.strftime('%H:%M:%S')
+        if result == "V":
+            self.lives_per_fight = (self.lives_per_fight + [self.lives_in_fight])[-50:]
+            print(("\n" if TTY else "") + f"  LUTA {self.luta} COMPLETA: chefe em {boss_hp} com {self.lives_in_fight} "
+                  f"vida(s)  (última vida: {self.t - self.ep_t0:.0f}s, causou {self.ep_dealt})  [{now}]", flush=True)
+            self.close_occ()
+            self.tr = Tracker()
+            self.bot.input()
+            self.bot.heal(player=True, boss=True)    # só aqui a chefe é curada: nova luta
+            self.luta += 1
+            self.lives_in_fight = 0
+            self.wait_heal = True
+        else:
+            word = "vida perdida" if result == "D" else "vida longa demais"
+            print(("\n" if TTY else "") + f"  luta {self.luta}, vida {self.lives_in_fight}: {word}  "
+                  f"({self.t - self.ep_t0:.0f}s, levou {self.ep_dmg}, causou {self.ep_dealt}, chefe em {boss_hp})  "
+                  f"[{now}]", flush=True)
+            self.bot.heal(player=True, boss=False)   # só o Penitente; a chefe segue igual
         self.ep_t0 = None
 
     # ---------------------------------------------------------------- passo
@@ -345,10 +373,12 @@ class Trainer:
         self.last_boss_hp = boss["hp"]
 
         if self.ep_t0 is None:
-            # depois de curar a chefe, espera a cura aparecer antes de começar a próxima luta
-            if boss["hp"] / max(1, boss["maxhp"]) < 0.5:
-                self.bot.input()
-                return
+            # nova luta: espera a cura da chefe aparecer; nova vida na mesma luta: segue direto
+            if self.wait_heal:
+                if boss["hp"] / max(1, boss["maxhp"]) < 0.5:
+                    self.bot.input()
+                    return
+                self.wait_heal = False
             self.start_episode(s)
             dealt = 0
 
@@ -393,13 +423,12 @@ class Trainer:
                     o["first_hit"] = round(self.tr.since(self.t), 3)
 
         # --- fim de luta?
-        frac = boss["hp"] / max(1, boss["maxhp"])
-        if self.vlife <= 0:
-            self.end_episode("D"); return
         if boss["hp"] <= args.win_hp:
-            self.end_episode("V"); return
+            self.end_episode("V", boss["hp"]); return
+        if self.vlife <= 0:
+            self.end_episode("D", boss["hp"]); return
         if self.t - self.ep_t0 > args.max_episode:
-            self.end_episode("E"); return
+            self.end_episode("E", boss["hp"]); return
 
         # --- defesa aprendida para este golpe (tempo desde o início da ocorrência)
         cand = o["def"] if o else "auto"
@@ -467,8 +496,7 @@ class Trainer:
     def write_report(self):
         r, dh = self.results, self.dealt_hist
 
-        def rate(xs):
-            return f"{100 * xs.count('V') / len(xs):.0f}%" if xs else "-"
+        lpf = self.lives_per_fight
 
         def avg(xs):
             return f"{sum(xs) / len(xs):.0f}" if xs else "-"
@@ -476,11 +504,13 @@ class Trainer:
         hours = (time.time() - self.wall0) / 3600
         lines = [
             f"Relatório do treino v2 (por golpe)  ({time.strftime('%Y-%m-%d %H:%M:%S')})",
-            f"DANO MÉDIO NA CHEFE POR LUTA  últimas 20: {avg(dh[-20:])}   20 anteriores: {avg(dh[-40:-20])}"
-            f"   melhor luta: {max(dh) if dh else '-':.0f}" if dh else "DANO MÉDIO NA CHEFE POR LUTA: -",
-            f"Lutas no total: {self.ep}   tempo desta sessão: {hours:.2f} h   k (peso do dano causado) = {args.k}",
-            f"Taxa de vitória  últimas 20: {rate(r[-20:])}   últimas 100: {rate(r[-100:])}",
-            f"Últimos resultados (V=vitória D=derrota E=empate): {''.join(r[-40:])}",
+            f"DANO MÉDIO NA CHEFE POR VIDA  últimas 20: {avg(dh[-20:])}   20 anteriores: {avg(dh[-40:-20])}"
+            f"   melhor vida: {max(dh) if dh else '-':.0f}" if dh else "DANO MÉDIO NA CHEFE POR VIDA: -",
+            f"VIDAS GASTAS POR LUTA (chefe cheia -> {args.win_hp})  últimas lutas: "
+            f"{' '.join(str(x) for x in lpf[-15:]) or '-'}   média das últimas 5: {avg(lpf[-5:])}",
+            f"Luta atual: {self.luta} (vida {self.lives_in_fight + 1})   vidas no total: {self.ep}   "
+            f"tempo desta sessão: {hours:.2f} h   k = {args.k}",
+            f"Últimas vidas (D=perdida, V=levou a chefe a {args.win_hp}, E=longa demais): {''.join(r[-40:])}",
             "",
             f"{'golpe':16s} {'visto':>6s} {'espelho':>7s} {'acerta em':>9s} {'melhor reação':>18s} {'levou/vez':>9s} "
             f"{'auto':>5s} | {'punição':>7s} {'causou/vez':>10s} {'levou/vez':>9s}",

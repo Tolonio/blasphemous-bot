@@ -42,7 +42,7 @@ ap.add_argument("--speed", type=float, default=1.0)
 ap.add_argument("--god", action="store_true", help="invencível (sem vida virtual)")
 ap.add_argument("--treino", action="store_true",
                 help="invencível + vida virtual: conta vitórias/derrotas e recomeça a luta sozinho")
-ap.add_argument("--lutas", type=int, default=0, help="com --treino: para depois de N lutas (0 = sem fim)")
+ap.add_argument("--lutas", type=int, default=0, help="com --treino: para depois de N vidas (0 = sem fim)")
 ap.add_argument("--win-hp", type=int, default=250, help="vitória (modo --treino) com a chefe nesta vida")
 ap.add_argument("--max-luta", type=float, default=240.0, help="segundos de jogo até declarar empate")
 ap.add_argument("--params", default="fsm_params.json")
@@ -133,6 +133,7 @@ class FSM:
         self.transitions = 0
         # lutas (modo --treino)
         self.ep, self.ep_t0, self.ep_dmg, self.vlife, self.boss_hp0 = 0, None, 0, None, None
+        self.wait_heal = True
         self.results = []
         self.ev = open(EVENTOS, "a", encoding="utf-8")
         new = not os.path.exists(LUTAS)
@@ -209,8 +210,9 @@ class FSM:
         # episódios (modo treino)
         if args.treino:
             if self.ep_t0 is None:
-                if boss["hp"] / max(1, boss["maxhp"]) < 0.5:
-                    self.bot.input(); return          # esperando a cura da chefe aparecer
+                if self.wait_heal and boss["hp"] / max(1, boss["maxhp"]) < 0.5:
+                    self.bot.input(); return          # nova luta: esperando a cura da chefe aparecer
+                self.wait_heal = False
                 self.ep += 1
                 self.ep_t0, self.ep_dmg, self.vlife, self.boss_hp0 = self.t, 0, p["maxhp"], boss["hp"]
             frac = boss["hp"] / max(1, boss["maxhp"])
@@ -323,10 +325,17 @@ class FSM:
                           time.strftime("%Y-%m-%d %H:%M:%S")])
         self.lf.flush()
         self.results.append(result)
-        word = {"V": "VITÓRIA", "D": "derrota", "E": "empate"}[result]
-        print(f"\n  luta {self.ep}: {word} ({dur:.0f}s, dano levado {self.ep_dmg})")
-        self.bot.input()
-        self.bot.heal(player=True, boss=True)
+        if result == "V":
+            # chefe chegou a --win-hp: só agora cura tudo e começa outra luta
+            print(f"\n  vida {self.ep}: chefe levada a {boss.get('hp')}  ({dur:.0f}s, dano levado {self.ep_dmg})")
+            self.bot.input()
+            self.bot.heal(player=True, boss=True)
+            self.wait_heal = True
+        else:
+            # vida virtual acabou: só o Penitente "renasce"; a chefe continua com a vida que tem
+            word = "vida perdida" if result == "D" else "vida longa demais"
+            print(f"\n  vida {self.ep}: {word} ({dur:.0f}s, dano levado {self.ep_dmg}, chefe em {boss.get('hp')})")
+            self.bot.heal(player=True, boss=False)
         self.ep_t0 = None
         self.A = load_attacks()          # pega o que o trainer aprendeu nesse meio tempo
         self.write_summary()
