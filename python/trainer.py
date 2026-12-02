@@ -245,7 +245,8 @@ class Trainer:
         self.next_report = time.time() + 10
         self.next_status = 0.0
         self.no_boss_since = None
-        self.pk = RingSeeker(bot, log_path=PARKOUR_PATH, enabled=not args.sem_argolas)
+        self.pk = RingSeeker(bot, log_path=PARKOUR_PATH, enabled=not args.sem_argolas,
+                             axis_file=os.path.join(OUT, "eixo_r2.txt"))
         self.prev_t = None
         self.ev = open(EV_PATH, "a", encoding="utf-8")
         self.hz = open(HAZ_PATH, "a", encoding="utf-8")

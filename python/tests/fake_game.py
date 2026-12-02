@@ -53,7 +53,7 @@ def boss_script():
 
 def serve(c):
     st = {"px": 0.0, "py": 0.0, "vy": 0.0, "air_jumps": 1, "ring": None, "bx": 3.0, "bhp": BOSS_HP, "dmg": 0,
-          "h": 0.0, "v": 0.0, "grapple": 0, "pull_until": -1.0, "weapon": "Rapier", "dodge": 0, "god": False, "atk": 0, "jump": 0, "next_fire": 0.0}
+          "h": 0.0, "v": 0.0, "grapple": 0, "pull_until": -1.0, "weapon": "Rapier", "eng_axis": -1, "dodge": 0, "god": False, "atk": 0, "jump": 0, "next_fire": 0.0}
     buf, t = b"", 0.0
     c.setblocking(False)
     c.sendall(b'{"type":"hello"}\n')
@@ -88,6 +88,8 @@ def serve(c):
                 st["dodge"] = DODGE_FR
             elif cmd == "tap" and m["button"] == "Attack":
                 st["atk"] += 1
+            elif cmd == "set_axis":
+                st["eng_axis"] = m.get("v", -1)
             elif cmd == "heal":
                 st["bhp"] = BOSS_HP
         # ---- física
@@ -107,7 +109,7 @@ def serve(c):
         # gancho do chicote (R2/Engagement) com cima: puxa o Penitente para o alto em direção à chefe
         while st["grapple"] > 0:
             st["grapple"] -= 1
-            if st["v"] > 0.5 and st["ring"] is None and st["weapon"] == "WHIP":
+            if st["v"] > 0.5 and st["ring"] is None and st["weapon"] == "WHIP" and st["eng_axis"] == 7:
                 st["vy"] = 11.0
                 st["pull_until"] = t + 0.45
                 st["h"] = 1.0 if st["bx"] >= st["px"] else -1.0
