@@ -26,7 +26,7 @@ bash setup_linux.sh        # rode de novo depois de cada passo que ele pedir
 - Na Steam: Blasphemous 2 > Propriedades > Geral > Opções de inicialização:
   `WINEDLLOVERRIDES="version=n,b" %command%`
 - O setup instala o .NET Desktop Runtime 6 dentro do Proton (clique **Install** nas 2 janelas).
-- Depois: `bash build.sh` (compilar) e `bash bot.sh test | gravar | analisar | lutar`.
+- Depois: `bash build.sh` (compilar) e `bash bot.sh test | gravar | analisar | lutar | treinar | relatorio`.
 - Save: vem pela Steam Cloud (`restaurar_save_linux.sh` usa um backup local em `backup-save/`, fora do GitHub).
 
 ## 1. Compilar o plugin
@@ -48,6 +48,35 @@ Feche o jogo e dê dois cliques em `build.bat`. Ele compila e já copia
 | `python record.py --god` | grava a luta e mostra cada ataque da Crescencia |
 | `python analyze.py` | monta o catálogo de ataques e o `attacks.json` |
 | `python rules_bot.py` | o bot luta usando `attacks.json` (`--god`, `--speed 2`) |
+| `python trainer.py` | **treino autônomo**: luta sem parar, aprende a reação a cada ataque (`--speed 5`, `--reset`) |
+
+### Treino autônomo (`bash bot.sh treinar`)
+1. Leve o Penitente até a arena da Crescencia e comece a luta.
+2. Rode `bash bot.sh treinar` e deixe rodando (padrão: jogo a 3x).
+- O Penitente fica invencível, mas o treinador conta o dano numa **vida virtual**:
+  zerou = derrota; chefe abaixo de 15% = vitória. Em ambos ele cura a chefe e começa outra luta.
+- Para cada ataque da chefe ele observa quando o golpe acerta, depois testa
+  `jump` / `dash_away` / `dash_through` em alguns tempos antes do acerto e fica com o que leva menos dano.
+- Tudo é salvo em `python/training/` (`relatorio.txt`, `episodes.csv`, `events.jsonl`, `learn.json`)
+  e continua de onde parou. O melhor resultado vai para `attacks.json`.
+- `bash bot.sh relatorio` mostra o resumo. F8 no jogo pausa.
+
+### Bot por máquina de estados (`bash bot.sh fsm`)
+Controlador em duas malhas: a **FSM** (`fsm_bot.py`) decide frame a frame
+(aproximar / neutro / guarda / esquivar / atacar / punir / curar, com controle PD da distância),
+e o **trainer** aprende as reações de cada ataque em `attacks.json`, que a FSM usa.
+- `bash bot.sh fsm --treino --lutas 10 --speed 3` mede a FSM (invencível + vida virtual).
+- `bash bot.sh resumo` mostra vitórias e **onde** o bot leva dano (por estado e por ataque).
+- Ajuste fino em `python/fsm_params.json`.
+
+### Usar com o Claude Code no terminal
+Instale e abra o Claude Code na pasta do repositório (ele lê o `CLAUDE.md`):
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+cd blasphemous-bot && claude
+```
+Com o jogo aberto na arena, peça por exemplo: *"rode 10 lutas da FSM e ajuste os parâmetros"*.
+Ele usa `bash bot.sh ctl estado | observar | acao | live` para ver e testar o jogo.
 
 ## 4. attacks.json
 Para cada animação da chefe: `reaction` = `ignore | jump | dash_away | dash_through | parry | punish`,

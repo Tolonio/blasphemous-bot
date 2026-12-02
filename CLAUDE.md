@@ -1,0 +1,47 @@
+# BlasBot — instruções para o Claude Code
+
+Bot que luta contra a Crescencia (Blasphemous 2). O jogo roda no Linux via Proton com o plugin
+`BlasBot.dll`, que expõe o estado e aceita comandos em TCP 127.0.0.1:7777 (um cliente por vez).
+Responda em português.
+
+## Arquitetura de controle
+- **Malha interna — `python/fsm_bot.py`**: máquina de estados (APROXIMAR, NEUTRO, GUARDA, ESQUIVAR,
+  ATACAR, PUNIR, CURAR) + controlador PD de distância. Parâmetros em `python/fsm_params.json`.
+- **Malha externa — `python/trainer.py`**: aprende (bandit UCB) qual reação e em que tempo para cada
+  animação da chefe e grava em `python/attacks.json`, que a FSM lê (e recarrega a cada luta).
+
+## Como operar pelo terminal
+Sempre a partir da raiz do repositório:
+
+| Comando | Uso |
+|---|---|
+| `bash bot.sh ctl estado` | foto do jogo em JSON (conecta e desconecta) |
+| `bash bot.sh ctl observar 5` | 5 s de linhas compactas |
+| `bash bot.sh ctl acao jump` | testa uma ação (`dash_away`, `dash_through`, `attack`, `left`, `right`, `flask`) |
+| `bash bot.sh ctl live` | estado da FSM em execução (só lê arquivo, seguro) |
+| `bash bot.sh fsm --treino --lutas 10 --speed 3` | avalia a FSM: 10 lutas invencível com vida virtual |
+| `bash bot.sh resumo` | vitórias, dano por estado e por ataque |
+| `bash bot.sh treinar --speed 3` | malha externa (roda sem fim; Ctrl+C) |
+| `bash bot.sh relatorio` | relatório do trainer |
+
+Regras:
+- **Só um cliente por vez.** Conectar derruba o outro. Com `fsm`/`treinar` rodando, use só
+  `ctl live` e os arquivos em `python/training/`. O `ctl` recusa se detectar outro script.
+- Rode `fsm` e `treinar` **em segundo plano** (são longos) e leia os resultados quando terminarem.
+- Se der "Não conectei no jogo", o jogo não está aberto/na arena: peça ao usuário, não insista.
+- Plugin desatualizado (sem campo `dmg`): `bash build.sh` com o jogo fechado.
+
+## Ciclo de ajuste (o que fazer quando pedirem para melhorar o bot)
+1. `bash bot.sh fsm --treino --lutas 10 --speed 3` (fundo) → `bash bot.sh resumo`.
+2. Leia onde o dano acontece:
+   - muito dano em **ATACAR/PUNIR** → aumente `attack_cooldown`, reduza `punish_hits`/`attack_range`;
+   - em **NEUTRO/APROXIMAR** → aumente `target_dist`, reveja `kp`/`kd` (oscilação = `kd` maior);
+   - em **GUARDA/ESQUIVAR** ou concentrado num ataque → o `attacks.json` está errado para esse clip:
+     rode o trainer mais tempo ou ajuste `reaction`/`delay` desse clip à mão.
+3. Mude **um parâmetro por vez** em `fsm_params.json`, rode de novo e compare taxa de vitória e
+   dano/luta (`python/training/fsm_lutas.csv`). Registre o que testou.
+4. Não apague `python/training/` nem `learn.json` sem o usuário pedir.
+
+## Build / setup
+`bash build.sh` (compila o plugin, jogo fechado), `bash setup_linux.sh` (instalação).
+Nunca suba `backup-save/` para o git.

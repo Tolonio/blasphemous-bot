@@ -24,6 +24,8 @@ public class BotMod : MelonMod
     // Velocidade do jogo pedida pelo cliente (1 = normal)
     private float _desiredTimeScale = 1f;
     private bool _god;          // mantém a vida do Penitente cheia (para mapear ataques)
+    private long _dmgTaken;     // dano total levado (conta também no modo invencível)
+    private int _lastHp = -1;
     private int _sendEvery = 1; // envia estado a cada N frames
 
     // Chefe atual
@@ -105,7 +107,7 @@ public class BotMod : MelonMod
         var player = SafePlayer();
         if (player != null)
         {
-            if (_god) HealPlayer();
+            TrackDamage();
             RefreshBoss();
             RefreshHits();
         }
@@ -254,6 +256,16 @@ public class BotMod : MelonMod
         catch { return -1; }
     }
 
+    /// <summary>Soma o dano levado neste frame (antes de curar, no modo invencível).</summary>
+    private void TrackDamage()
+    {
+        int hp = PlayerHealth(out int max);
+        if (hp < 0) return;
+        if (_lastHp >= 0 && hp < _lastHp) _dmgTaken += _lastHp - hp;
+        if (_god && hp < max) { HealPlayer(); hp = max; }
+        _lastHp = hp;
+    }
+
     private static void HealPlayer()
     {
         try
@@ -357,6 +369,7 @@ public class BotMod : MelonMod
         sb.Append(",\"vx\":"); F(sb, vel.x); sb.Append(",\"vy\":"); F(sb, vel.y);
         sb.Append(",\"face\":"); F(sb, Mathf.Sign(player.transform.lossyScale.x));
         sb.Append(",\"hp\":").Append(php).Append(",\"maxhp\":").Append(pmax);
+        sb.Append(",\"dmg\":").Append(_dmgTaken);
         sb.Append(",\"anim\":"); AnimJson(sb, _playerAnimator);
         sb.Append('}');
 
