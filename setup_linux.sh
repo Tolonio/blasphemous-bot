@@ -9,13 +9,26 @@ warn(){ echo -e "    \033[33mATENCAO:\033[0m $*"; }
 
 # ------------------------------------------------------------ 1. pasta do jogo
 step "Procurando o Blasphemous 2"
-CANDS=("$HOME/.local/share/Steam/steamapps/common/Blasphemous 2" "$HOME/.steam/steam/steamapps/common/Blasphemous 2" "$HOME/snap/steam/common/.local/share/Steam/steamapps/common/Blasphemous 2")
-for vdf in "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" "$HOME/.steam/steam/steamapps/libraryfolders.vdf"; do
+# Uso alternativo: bash setup_linux.sh "/caminho/para/Blasphemous 2"
+STEAMS=("$HOME/.local/share/Steam" "$HOME/.steam/steam" "$HOME/.steam/root" "$HOME/snap/steam/common/.local/share/Steam" "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" "$HOME/.var/app/com.valvesoftware.Steam/data/Steam")
+CANDS=()
+[ -n "$1" ] && CANDS+=("$1")
+for s in "${STEAMS[@]}"; do CANDS+=("$s/steamapps/common/Blasphemous 2"); done
+for s in "${STEAMS[@]}"; do vdf="$s/steamapps/libraryfolders.vdf"
   [ -f "$vdf" ] && while read -r p; do CANDS+=("$p/steamapps/common/Blasphemous 2"); done < <(grep -oP '"path"\s+"\K[^"]+' "$vdf")
 done
 GAME=""
 for c in "${CANDS[@]}"; do [ -f "$c/Blasphemous 2.exe" ] && GAME="$c" && break; done
-[ -z "$GAME" ] && { echo "Nao achei o Blasphemous 2. Instale pela Steam e rode de novo."; exit 1; }
+if [ -z "$GAME" ]; then
+  echo "Nao achei o Blasphemous 2 nos lugares padrao. Procurando no disco (pode levar um pouco)..."
+  F="$(find "$HOME" /mnt /media -name 'Blasphemous 2.exe' -not -path '*/blasphemous-bot/*' 2>/dev/null | head -1)"
+  [ -n "$F" ] && GAME="$(dirname "$F")"
+fi
+if [ -z "$GAME" ]; then
+  echo "Nao achei o Blasphemous 2. Ele esta instalado pela Steam neste notebook?"
+  echo "Se estiver em outro lugar, rode:  bash setup_linux.sh \"/caminho/da/pasta/Blasphemous 2\""
+  exit 1
+fi
 ok "$GAME"
 STEAMAPPS="$(dirname "$(dirname "$GAME")")"
 cat > "$ROOT/plugin/Directory.Build.props" <<PROPS
