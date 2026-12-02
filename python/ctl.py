@@ -19,7 +19,7 @@ import os
 import sys
 import time
 
-from blasbot import BlasBot
+from blasbot import BlasBot, main_anim
 
 RUNNERS = ("fsm_bot.py", "trainer.py", "rules_bot.py", "record.py", "test_input.py")
 
@@ -42,12 +42,6 @@ def other_runner():
                 return f"pid {pid}: {' '.join(argv)}"
     return None
 
-
-def main_anim(boss):
-    for a in (boss or {}).get("anims") or []:
-        if a and a.get("clip"):
-            return a
-    return None
 
 
 def summarize(s):
@@ -104,7 +98,18 @@ def main():
         sys.exit(f"Outro script está conectado ao jogo ({other.strip()}).\n"
                  "Use  python ctl.py live  ou leia python/training/*, ou passe --forcar.")
 
+    try:
+        run(args)
+    except TimeoutError:
+        sys.exit("Conectei, mas o jogo não mandou estado em 5 s: o Penitente não está em jogo "
+                 "(menu, tela de carregamento ou pausa).")
+    except ConnectionError as e:
+        sys.exit(str(e))
+
+
+def run(args):
     with BlasBot(timeout=10) as bot:
+        bot.sock.settimeout(5)
         if args.cmd == "estado":
             for s in states(bot, 0.3):
                 last = s

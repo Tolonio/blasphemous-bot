@@ -7,8 +7,9 @@ Responda em português.
 ## Arquitetura de controle
 - **Malha interna — `python/fsm_bot.py`**: máquina de estados (APROXIMAR, NEUTRO, GUARDA, ESQUIVAR,
   ATACAR, PUNIR, CURAR) + controlador PD de distância. Parâmetros em `python/fsm_params.json`.
-- **Malha externa — `python/trainer.py`**: aprende (bandit UCB) qual reação e em que tempo para cada
-  animação da chefe e grava em `python/attacks.json`, que a FSM lê (e recarrega a cada luta).
+- **Malha externa — `python/trainer.py`**: aprende (bandit UCB) por GOLPE da chefe (família de
+  animações, `python/families.py`): a reação e o tempo desde a anticipation (defesa) e quantas vezes
+  bater na recovery/idle (punição, custo = levou − k·causou). Grava em `python/attacks.json` (v2).
 
 ## Como operar pelo terminal
 Sempre a partir da raiz do repositório:
@@ -23,6 +24,8 @@ Sempre a partir da raiz do repositório:
 | `bash bot.sh resumo` | vitórias, dano por estado e por ataque |
 | `bash bot.sh treinar --speed 3` | malha externa (roda sem fim; Ctrl+C) |
 | `bash bot.sh relatorio` | relatório do trainer |
+| `bash treino_noturno.sh start/status/stop` | treino a noite toda (inibe suspensão, relança o jogo) |
+| `python3 python/tests/fake_game.py --port 7790 --rate 3` | jogo falso para testar sem o Blasphemous |
 
 Regras:
 - **Só um cliente por vez.** Conectar derruba o outro. Com `fsm`/`treinar` rodando, use só
@@ -45,3 +48,8 @@ Regras:
 ## Build / setup
 `bash build.sh` (compila o plugin, jogo fechado), `bash setup_linux.sh` (instalação).
 Nunca suba `backup-save/` para o git.
+
+## Testar sem o jogo
+`python3 tests/fake_game.py --port 7790 --rate 3 &` e `python3 trainer.py --port 7790 --out /tmp/x
+--attacks /tmp/x.json`. Use `--rate` 3 (não 20): a latência do Python distorce os tempos em acelerações altas.
+Nunca aperte Ctrl com o jogo aberto (derruba o jogo no Proton).

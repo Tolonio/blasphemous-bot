@@ -45,6 +45,7 @@ public class BotMod : MelonMod
     private GameObject _lastPlayer;
 
     private float _nextDiag;
+    private ArenaReturn _arena;
 
     public override void OnInitializeMelon()
     {
@@ -52,6 +53,7 @@ public class BotMod : MelonMod
         // (você pode usar outro monitor enquanto o bot joga)
         Application.runInBackground = true;
         InputInjector.ApplyPatches(HarmonyInstance);
+        _arena = new ArenaReturn(LoggerInstance);
         _server = new BotServer(Port);
         try
         {
@@ -77,11 +79,13 @@ public class BotMod : MelonMod
         _attackHits = Array.Empty<AttackHit>();
         _playerAnimator = null; _lastPlayer = null;
         _nextBossSearch = 0; _nextHitSearch = 0;
+        _arena?.SceneLoaded();
     }
 
     public override void OnUpdate()
     {
         // Atalhos de teclado (funcionam mesmo sem cliente conectado)
+        if (UnityEngine.Input.GetKeyDown(KeyCode.F7)) _arena.Toggle();
         if (UnityEngine.Input.GetKeyDown(KeyCode.F8))
         {
             InputInjector.Enabled = !InputInjector.Enabled;
@@ -110,6 +114,7 @@ public class BotMod : MelonMod
             TrackDamage();
             RefreshBoss();
             RefreshHits();
+            _arena.Tick(PlayerHealth(out _), _bossHealth != null);
         }
 
         ApplyTimeScale();
@@ -203,6 +208,10 @@ public class BotMod : MelonMod
                 // {"cmd":"heal","player":true,"boss":true}
                 if (!root.TryGetProperty("player", out var hp) || hp.GetBoolean()) HealPlayer();
                 if (!root.TryGetProperty("boss", out var hb) || hb.GetBoolean()) HealBoss();
+                break;
+
+            case "autoreturn":
+                if (_arena.Enabled != root.GetProperty("v").GetBoolean()) _arena.Toggle();
                 break;
 
             case "send_every":
@@ -299,19 +308,44 @@ public class BotMod : MelonMod
             }
 
             if (best == null) { _bossHealth = null; _bossGo = null; _bossName = ""; return; }
-            if (best == _bossHealth) return;
+            // Mesmo chefe: só procura de novo os animators se ainda não achou nenhum
+            if (best == _bossHealth && _bossAnimators.Length > 0) return;
+            bool same = best == _bossHealth;
 
             _bossHealth = best;
             _bossGo = best.gameObject;
             _bossName = bestName;
-            _bossAnimators = _bossGo.GetComponentsInChildren<Animator>(false).Take(8).ToArray();
-            LoggerInstance.Msg($"[BlasBot] Chefe detectado: {_bossName} ({_bossGo.name}), {_bossAnimators.Length} animators");
+            _bossAnimators = FindBossAnimators(_bossGo, SafePlayer());
+            if (!same || _bossAnimators.Length > 0)
+                LoggerInstance.Msg($"[BlasBot] Chefe detectado: {_bossName} ({_bossGo.name}), {_bossAnimators.Length} animators: " +
+                                   string.Join(", ", _bossAnimators.Select(a => a.gameObject.name)));
         }
         catch (Exception e)
         {
             LoggerInstance.Warning($"[BlasBot] Erro procurando chefe: {e.Message}");
             _bossHealth = null; _bossGo = null;
         }
+    }
+
+    /// <summary>
+    /// A vida do chefe fica num objeto filho (ex.: "character_killable"), e os Animators
+    /// costumam estar no pai ou em irmãos. Sobe até 4 níveis procurando, sem chegar à raiz
+    /// da cena e ignorando o que for do Penitente.
+    /// </summary>
+    private static Animator[] FindBossAnimators(GameObject boss, GameObject player)
+    {
+        var t = boss.transform;
+        for (int level = 0; level < 5 && t != null; level++)
+        {
+            var found = t.GetComponentsInChildren<Animator>(false)
+                .Where(a => a != null && a.runtimeAnimatorController != null
+                            && (player == null || !a.transform.IsChildOf(player.transform)))
+                .Take(8).ToArray();
+            if (found.Length > 0) return found;
+            if (t.parent == null || t.parent.parent == null) break;   // não sobe até a raiz da cena
+            t = t.parent;
+        }
+        return Array.Empty<Animator>();
     }
 
     private void HealBoss()
@@ -358,6 +392,7 @@ public class BotMod : MelonMod
         sb.Append(",\"ts\":"); F(sb, Time.timeScale);
         sb.Append(",\"bot\":").Append(InputInjector.Enabled ? "true" : "false");
         sb.Append(",\"held\":[").Append(InputInjector.HeldSummary()).Append(']');
+        sb.Append(",\"arena\":"); Str(sb, _arena.ArenaRoom);
 
         // Jogador
         Vector2 pp = player.transform.position;

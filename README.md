@@ -36,6 +36,7 @@ Feche o jogo e dê dois cliques em `build.bat`. Ele compila e já copia
 ## 2. Atalhos dentro do jogo
 | Tecla | Função |
 |---|---|
+| F7  | liga/desliga a volta automática à arena depois de morrer |
 | F8  | liga/desliga o controle do bot |
 | F9  | velocidade 1x → 2x → 3x → 5x → 1x |
 | F10 | modo invencível (vida sempre cheia) |
@@ -48,18 +49,37 @@ Feche o jogo e dê dois cliques em `build.bat`. Ele compila e já copia
 | `python record.py --god` | grava a luta e mostra cada ataque da Crescencia |
 | `python analyze.py` | monta o catálogo de ataques e o `attacks.json` |
 | `python rules_bot.py` | o bot luta usando `attacks.json` (`--god`, `--speed 2`) |
-| `python trainer.py` | **treino autônomo**: luta sem parar, aprende a reação a cada ataque (`--speed 5`, `--reset`) |
+| `python trainer.py` | **treino autônomo**: luta sem parar, aprende defesa e punição por golpe (`--speed 2`, `--k 0.5`, `--reset`) |
 
 ### Treino autônomo (`bash bot.sh treinar`)
 1. Leve o Penitente até a arena da Crescencia e comece a luta.
 2. Rode `bash bot.sh treinar` e deixe rodando (padrão: jogo a 3x).
 - O Penitente fica invencível, mas o treinador conta o dano numa **vida virtual**:
   zerou = derrota; chefe abaixo de 15% = vitória. Em ambos ele cura a chefe e começa outra luta.
-- Para cada ataque da chefe ele observa quando o golpe acerta, depois testa
-  `jump` / `dash_away` / `dash_through` em alguns tempos antes do acerto e fica com o que leva menos dano.
-- Tudo é salvo em `python/training/` (`relatorio.txt`, `episodes.csv`, `events.jsonl`, `learn.json`)
-  e continua de onde parou. O melhor resultado vai para `attacks.json`.
-- `bash bot.sh relatorio` mostra o resumo. F8 no jogo pausa.
+- **Aprende por golpe**, não por animação: `BS201_ATK01_boss_anticipation → attack → recovery`
+  (e as variantes `Mirror`) são uma ocorrência do golpe `BS201_ATK01` (veja `python/families.py`).
+  Os tempos contam desde a anticipation, que é o aviso, então ele reage antes do golpe.
+- **Defesa** (UCB por golpe): observa quando o golpe acerta e testa `jump` / `dash_away` /
+  `dash_through` de 0,1 a 0,6 s antes. Custo = dano levado antes da recovery.
+- **Punição** (UCB por golpe): na recovery de cada golpe e no idle, anda até a chefe e bate
+  0, 1, 2 ou 3 vezes. Custo = dano levado − k × dano causado (`--k`, padrão 0,5).
+- Tudo é salvo em `python/training/` e continua de onde parou. O melhor vai para `attacks.json`.
+- `bash bot.sh relatorio` mostra o resumo: no topo, o **dano médio na chefe por luta** nas últimas 20.
+  O aprendizado antigo (por animação) ficou em `python/training_v1/`.
+
+### Treino a noite toda (`bash treino_noturno.sh start`)
+```bash
+bash treino_noturno.sh start    # segundo plano; pode fechar o terminal
+bash treino_noturno.sh status   # rodando? último estado, log e topo do relatório
+bash treino_noturno.sh stop
+```
+- Bloqueia a suspensão (inclusive ao fechar a tampa) com `systemd-inhibit` só enquanto roda;
+  nenhuma configuração do sistema é alterada. Log em `python/training/trainer.log`.
+- Se o jogo fechar, relança pela Steam; se travar (10 min sem estado), fecha e relança;
+  com 2 crashes em 1 hora cai de 3x para 2x (`python/training/speed.txt`).
+- **Depois de relançar, o jogo para no menu**: alguém precisa carregar o save e levar o Penitente
+  até a Crescencia de novo. O bot só espera.
+- Não aperte Ctrl com o jogo aberto (no Proton isso derruba o jogo).
 
 ### Bot por máquina de estados (`bash bot.sh fsm`)
 Controlador em duas malhas: a **FSM** (`fsm_bot.py`) decide frame a frame
@@ -78,9 +98,9 @@ cd blasphemous-bot && claude
 Com o jogo aberto na arena, peça por exemplo: *"rode 10 lutas da FSM e ajuste os parâmetros"*.
 Ele usa `bash bot.sh ctl estado | observar | acao | live` para ver e testar o jogo.
 
-## 4. attacks.json
-Para cada animação da chefe: `reaction` = `ignore | jump | dash_away | dash_through | parry | punish`,
-`delay` (segundos após o início da animação) e faixa de distância.
+## 4. attacks.json (v2, gerado pelo trainer)
+Por golpe (família): `reaction` = `ignore | jump | dash_away | dash_through`, `delay` (segundos
+desde o início do golpe, isto é, da anticipation), `punish` (golpes na recovery/idle) e faixa de distância.
 
 ## Backup
 `backup-save/` é só local (está no `.gitignore`): nunca suba seu save para o GitHub.

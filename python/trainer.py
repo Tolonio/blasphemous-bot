@@ -1,27 +1,32 @@
-"""Treino autônomo contra a Crescencia.
+"""Treino autônomo contra a Crescencia (v2: aprende por GOLPE, defesa e ataque).
 
 Deixe o Penitente na arena da chefe (luta começada) e rode:
 
     python trainer.py                 # velocidade 3x
-    python trainer.py --speed 5
-    python trainer.py --reset         # apaga o que já aprendeu e começa do zero
+    python trainer.py --speed 2
+    python trainer.py --k 0.5         # peso do dano causado no custo da punição
+    python trainer.py --reset         # apaga o que já aprendeu (training/) e começa do zero
 
 Como funciona
 - O Penitente fica invencível, mas o treinador conta o dano numa "vida virtual".
-  Vida virtual zerou = derrota. Chefe abaixo de 15% = vitória. Nos dois casos ele
-  cura a chefe e começa outra luta na mesma hora, sem sair da arena.
-- Para cada animação (ataque) da chefe ele primeiro OBSERVA algumas vezes, anotando
-  em que momento o golpe acerta. Depois TESTA reações (pular, dash para longe,
-  dash através) em alguns tempos antes do acerto e fica com a que leva menos dano
-  (algoritmo UCB, o mesmo de "multi-armed bandit").
-- Tudo fica salvo em python/training/ e continua de onde parou se você reiniciar.
-  O melhor resultado vai para attacks.json (usado também pelo rules_bot.py).
+  Zerou = derrota. Chefe abaixo de 15% = vitória. Nos dois casos cura a chefe e recomeça.
+- As animações da chefe são agrupadas por golpe (família, veja families.py):
+  BS201_ATK01_boss_anticipation -> attack -> recovery são UMA ocorrência do golpe BS201_ATK01.
+  Os tempos contam desde o início da ocorrência (a anticipation, que é o aviso).
+- DEFESA por família (UCB): primeiro observa onde o golpe acerta (mediana do 1º acerto),
+  depois testa jump / dash_away / dash_through de 0,1 a 0,6 s antes desse acerto.
+  Custo = dano levado antes da recovery.
+- PUNIÇÃO por família (UCB): na recovery de cada golpe (e no idle) ataca 0, 1, 2 ou 3 vezes,
+  andando até a chefe se estiver longe. Custo = dano levado na janela - k * dano causado.
+- Tudo é salvo em python/training/ e continua de onde parou. O melhor vai para attacks.json.
 
-Arquivos gerados (python/training/):
-  relatorio.txt    resumo legível, atualizado a cada minuto
-  episodes.csv     uma linha por luta
-  events.jsonl     uma linha por ataque da chefe (reação usada, dano, tempos)
-  learn.json       o que foi aprendido (para continuar depois)
+Arquivos (python/training/):
+  relatorio.txt  resumo legível (atualizado a cada minuto)
+  episodes.csv   uma linha por luta
+  events.jsonl   uma linha por ocorrência de golpe
+  learn.json     o aprendizado (para continuar depois)
+  heartbeat      hora do último estado recebido (usado pelo treino_noturno.sh)
+  speed.txt      se existir, sobrepõe --speed a cada reconexão (o watchdog usa para cair a 2x)
 
 F8 no jogo pausa/retoma o bot. Ctrl+C aqui encerra (salvando tudo).
 """
@@ -30,149 +35,173 @@ import csv
 import json
 import math
 import os
+import shutil
+import socket
 import statistics as st
 import sys
 import time
 
-from blasbot import BlasBot
+from blasbot import BlasBot, main_anim
+from families import Tracker, is_attack, is_idle, is_intro, punish_window
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--speed", type=float, default=3.0, help="velocidade do jogo (padrão 3x)")
 ap.add_argument("--reset", action="store_true", help="esquece o aprendizado anterior")
+ap.add_argument("--k", type=float, default=0.5, help="peso do dano causado na chefe no custo da punição")
 ap.add_argument("--win-frac", type=float, default=0.15, help="vitória quando a chefe cai abaixo desta fração")
 ap.add_argument("--max-episode", type=float, default=240.0, help="segundos de jogo até encerrar uma luta empatada")
+ap.add_argument("--out", default="training", help="pasta de saída")
+ap.add_argument("--attacks", default="attacks.json")
 ap.add_argument("--host", default="127.0.0.1")
+ap.add_argument("--port", type=int, default=7777)
 args = ap.parse_args()
 
-OUT = "training"
+OUT = args.out
 os.makedirs(OUT, exist_ok=True)
 LEARN_PATH = os.path.join(OUT, "learn.json")
 EP_PATH = os.path.join(OUT, "episodes.csv")
 EV_PATH = os.path.join(OUT, "events.jsonl")
 REPORT_PATH = os.path.join(OUT, "relatorio.txt")
+HEART_PATH = os.path.join(OUT, "heartbeat")
+SPEED_PATH = os.path.join(OUT, "speed.txt")
+TTY = sys.stdout.isatty()
 
 # ------------------------------------------------------------------ parâmetros do aprendizado
-OBSERVE = 4              # ocorrências só observando antes de testar reações
-SAFE_AFTER = 8           # se nunca acertou depois de N ocorrências, ataque é "seguro"
+OBSERVE = 4              # ocorrências só observando (defesa "auto") antes de testar reações
+MIN_HITS = 5             # acertos observados antes de calcular os tempos de reação
+MIN_HIT_OFFSET = 0.1     # acertos antes disso não são do golpe (contato/contra-ataque)
 REACTIONS = ["jump", "dash_away", "dash_through"]
-LEADS = [0.45, 0.30, 0.15]   # quanto tempo ANTES do acerto típico reagir
-UCB_C = 25.0             # exploração (em unidades de dano)
+LEADS = [0.6, 0.45, 0.3, 0.2, 0.1]   # quanto tempo ANTES do acerto típico reagir
+UCB_C = 25.0             # exploração (em unidades de custo)
 MIN_TRIES_BEST = 3       # tentativas mínimas para um candidato virar "o melhor"
+PUNISH = [0, 1, 2, 3]    # golpes seguidos na janela de punição
 
-# ------------------------------------------------------------------ comportamento neutro
-KEEP_MIN, KEEP_MAX = 1.5, 3.5
+# ------------------------------------------------------------------ comportamento
+KEEP_MIN, KEEP_MAX = 1.5, 3.5     # distância neutra (fora das janelas de punição)
 ATTACK_RANGE = 2.6
-ATTACK_COOLDOWN = 0.55
+PUNISH_COOLDOWN = 0.4             # intervalo entre golpes na punição
+DODGE_TIME = 0.35
 
 
 def sign(x):
     return 1.0 if x > 0 else -1.0 if x < 0 else 0.0
 
 
-def main_anim(boss):
-    for a in (boss or {}).get("anims") or []:
-        if a and a.get("clip"):
-            return a
-    return None
+def ucb_pick(stats, cands):
+    """Escolhe o candidato de menor custo otimista (UCB). stats[c] = {n, cost}."""
+    for c in cands:
+        if stats.get(c, {}).get("n", 0) == 0:
+            return c
+    total = sum(stats[c]["n"] for c in cands)
+    best, best_score = cands[0], float("inf")
+    for c in cands:
+        s = stats[c]
+        score = s["cost"] / s["n"] - UCB_C * math.sqrt(math.log(total) / s["n"])
+        if score < best_score:
+            best, best_score = c, score
+    return best
+
+
+def best_of(stats, min_n=MIN_TRIES_BEST):
+    best, mean = None, None
+    for c, s in stats.items():
+        if s["n"] < min_n:
+            continue
+        m = s["cost"] / s["n"]
+        if mean is None or m < mean:
+            best, mean = c, m
+    return best, mean
 
 
 # ================================================================== aprendizado
 class Learner:
+    VERSION = 2
+
     def __init__(self, path, reset=False):
         self.path = path
         self.data = {}
         if not reset and os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                self.data = json.load(f).get("clips", {})
+                d = json.load(f)
+            if d.get("version") == self.VERSION:
+                self.data = d.get("families", {})
+            else:
+                print("learn.json é do formato antigo (por animação): começando do zero.")
 
-    def clip(self, name):
-        return self.data.setdefault(name, {"seen": 0, "hit_offsets": [], "delays": None, "cands": {}})
+    def fam(self, name):
+        return self.data.setdefault(name, {"seen": 0, "hit_offsets": [], "delays": None,
+                                           "defense": {}, "punish": {}, "mirror": 0})
 
-    def candidates(self, d):
-        if d["delays"] is None:
-            return ["auto"]
+    # ------------------------------------------------ defesa
+    def defense_cands(self, d):
         out = ["auto"]
         for r in REACTIONS:
-            for dl in d["delays"]:
+            for dl in d["delays"] or []:
                 out.append(f"{r}@{dl:.2f}")
         return out
 
-    def choose(self, name):
-        d = self.clip(name)
-        if d["seen"] < OBSERVE:
+    def choose_defense(self, name):
+        d = self.fam(name)
+        if d["seen"] < OBSERVE or len(d["hit_offsets"]) < MIN_HITS:
             return "auto"
-        if not d["hit_offsets"]:
-            return "auto"                      # nunca acertou: nada a aprender por enquanto
-        if d["delays"] is None:
-            m = st.median(d["hit_offsets"])
+        # Os candidatos saem da mediana do 1º acerto; se a mediana andar (mais observações
+        # do "auto"), recalcula. As estatísticas ficam guardadas por "reação@atraso".
+        m = st.median(d["hit_offsets"])
+        if d["delays"] is None or abs(m - d.get("delays_base", -9)) > 0.08:
             d["delays"] = sorted({round(max(0.0, m - lead) / 0.05) * 0.05 for lead in LEADS})
-        cands = self.candidates(d)
-        stats = d["cands"]
-        for c in cands:                        # primeiro, testa cada um ao menos uma vez
-            if stats.get(c, {}).get("n", 0) == 0:
-                return c
-        total = sum(stats[c]["n"] for c in cands)
-        best, best_score = "auto", float("inf")
-        for c in cands:
-            s = stats[c]
-            mean = s["dmg"] / s["n"]
-            score = mean - UCB_C * math.sqrt(math.log(total) / s["n"])   # menor = melhor
-            if score < best_score:
-                best, best_score = c, score
-        return best
+            d["delays_base"] = round(m, 3)
+        return ucb_pick(d["defense"], self.defense_cands(d))
 
-    def update(self, name, cand, dmg, first_hit_offset):
-        d = self.clip(name)
+    # ------------------------------------------------ punição
+    def choose_punish(self, name):
+        d = self.fam(name)
+        return int(ucb_pick(d["punish"], [str(n) for n in PUNISH]))
+
+    # ------------------------------------------------ atualização
+    def update(self, o):
+        d = self.fam(o["fam"])
         d["seen"] += 1
-        if first_hit_offset is not None and cand == "auto":
-            d["hit_offsets"].append(round(first_hit_offset, 3))
+        d["mirror"] += 1 if o["mirror"] else 0
+        if o["first_hit"] is not None and o["first_hit"] >= MIN_HIT_OFFSET and o["def"] == "auto":
+            d["hit_offsets"].append(round(o["first_hit"], 3))
             d["hit_offsets"] = d["hit_offsets"][-40:]
-        s = d["cands"].setdefault(cand, {"n": 0, "dmg": 0, "hits": 0})
+        s = d["defense"].setdefault(o["def"], {"n": 0, "cost": 0.0, "hits": 0})
         s["n"] += 1
-        s["dmg"] += dmg
-        s["hits"] += 1 if dmg > 0 else 0
+        s["cost"] += o["dmg_pre"]
+        s["hits"] += 1 if o["dmg_pre"] > 0 else 0
+        if o["window"]:
+            p = d["punish"].setdefault(str(o["punish"]), {"n": 0, "cost": 0.0, "dealt": 0, "taken": 0})
+            p["n"] += 1
+            p["cost"] += o["dmg_win"] - args.k * o["dealt_win"]
+            p["dealt"] += o["dealt_win"]
+            p["taken"] += o["dmg_win"]
 
-    def best(self, name):
-        d = self.clip(name)
-        best, best_mean = "auto", None
-        for c, s in d["cands"].items():
-            if s["n"] < MIN_TRIES_BEST:
-                continue
-            mean = s["dmg"] / s["n"]
-            if best_mean is None or mean < best_mean:
-                best, best_mean = c, mean
-        return best, best_mean
+    def best_defense(self, name):
+        return best_of(self.fam(name)["defense"])
+
+    def best_punish(self, name):
+        return best_of(self.fam(name)["punish"])
 
     def save(self):
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"clips": self.data}, f, indent=1, ensure_ascii=False)
+            json.dump({"version": self.VERSION, "families": self.data}, f, indent=1, ensure_ascii=False)
         os.replace(tmp, self.path)
 
-    def export_attacks(self, path="attacks.json"):
-        cfg = {}
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                cfg = json.load(f)
-        attacks = cfg.setdefault("attacks", {})
-        for name in self.data:
-            best, _ = self.best(name)
-            if best == "auto":
-                reaction, delay = "ignore", 0.0
-            else:
-                reaction, delay = best.split("@")[0], float(best.split("@")[1])
-            a = attacks.setdefault(name, {"min_dist": 0.0, "max_dist": 99.0})
-            a["reaction"], a["delay"] = reaction, delay
-            a["_visto"] = self.data[name]["seen"]
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2, ensure_ascii=False)
-
-
-def parse_cand(c):
-    if c == "auto":
-        return "auto", 0.0
-    r, d = c.split("@")
-    return r, float(d)
+    def export_attacks(self, path):
+        """attacks.json v2: por família -> reação, atraso (desde o início da ocorrência) e punição."""
+        fams = {}
+        for name, d in self.data.items():
+            best, mean = self.best_defense(name)
+            reaction, delay = ("ignore", 0.0) if best in (None, "auto") else (best.split("@")[0], float(best.split("@")[1]))
+            pb, pmean = self.best_punish(name)
+            fams[name] = {"reaction": reaction, "delay": delay, "punish": int(pb) if pb is not None else None,
+                          "min_dist": 0.0, "max_dist": 99.0, "_visto": d["seen"],
+                          "_acerta_em": round(st.median(d["hit_offsets"]), 2) if d["hit_offsets"] else None}
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": 2, "families": fams}, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, path)
 
 
 # ================================================================== controle
@@ -180,24 +209,26 @@ class Trainer:
     def __init__(self, bot, learner):
         self.bot, self.L = bot, learner
         self.t = 0.0
-        # ocorrência atual de ataque da chefe
+        self.tr = Tracker()
         self.occ = None
-        self.prev_nt = 0.0
         # ações
         self.busy_until = 0.0
         self.next_attack = 0.0
         self.next_dodge = 0.0
         # luta (episódio)
         self.last_dmg = None
+        self.last_boss_hp = None
         self.vlife = None
         self.ep = self._count_episodes()
         self.ep_t0 = None
         self.ep_dmg = 0
-        self.ep_boss_hp0 = None
+        self.ep_dealt = 0
         self.results = []            # últimos resultados ("V"/"D"/"E")
+        self.dealt_hist = self._load_dealt_hist()
         self.wall0 = time.time()
         self.next_save = time.time() + 30
         self.next_report = time.time() + 10
+        self.next_status = 0.0
         self.no_boss_since = None
         self.ev = open(EV_PATH, "a", encoding="utf-8")
         new = not os.path.exists(EP_PATH)
@@ -212,18 +243,24 @@ class Trainer:
         with open(EP_PATH, encoding="utf-8") as f:
             return max(0, sum(1 for _ in f) - 1)
 
+    def _load_dealt_hist(self):
+        if not os.path.exists(EP_PATH):
+            return []
+        with open(EP_PATH, encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.results = [r["resultado"] for r in rows][-200:]
+        return [float(r["dano_na_chefe"]) for r in rows][-200:]
+
     # ---------------------------------------------------------------- ações
-    def act(self, kind, toward):
+    def dodge(self, kind, toward):
         b = self.bot
         if kind == "jump":
-            b.tap("Jump", 3)
-            self.busy_until = self.t + 0.35
+            b.input(); b.tap("Jump", 3)
         elif kind == "dash_away":
             b.input(h=-toward); b.tap("Dash", 2)
-            self.busy_until = self.t + 0.35
         elif kind == "dash_through":
             b.input(h=toward); b.tap("Dash", 2)
-            self.busy_until = self.t + 0.35
+        self.busy_until = self.t + DODGE_TIME
         self.next_dodge = self.t + 0.3
 
     # ---------------------------------------------------------------- ocorrências
@@ -232,34 +269,44 @@ class Trainer:
         if o is None:
             return
         self.occ = None
-        self.L.update(o["clip"], o["cand"], o["dmg"], o["first_hit"])
-        self.ev.write(json.dumps({"ep": self.ep, "t": round(o["t0"], 2), "clip": o["clip"], "cand": o["cand"],
-                                  "dmg": o["dmg"], "first_hit": o["first_hit"], "dist": o["dist"]},
+        if is_intro(o["fam"]):
+            return
+        self.L.update(o)
+        self.ev.write(json.dumps({"ep": self.ep, "t": round(o["t0"], 2), "fam": o["fam"], "mirror": o["mirror"],
+                                  "def": o["def"], "dmg_pre": o["dmg_pre"], "first_hit": o["first_hit"],
+                                  "punish": o["punish"], "window": o["window"], "hits_done": o["hits_done"],
+                                  "dmg_win": o["dmg_win"], "dealt_win": o["dealt_win"], "dist": o["dist"]},
                                  separators=(",", ":")) + "\n")
 
-    def open_occ(self, clip, dist):
-        self.occ = {"clip": clip, "t0": self.t, "cand": self.L.choose(clip), "reacted": False,
-                    "dmg": 0, "first_hit": None, "dist": round(dist, 2)}
+    def open_occ(self, fam, dist):
+        learn = not is_intro(fam)
+        self.occ = {"fam": fam, "t0": self.t, "mirror": self.tr.mirror,
+                    "def": self.L.choose_defense(fam) if learn else "auto", "reacted": False,
+                    "punish": self.L.choose_punish(fam) if learn and (is_attack(fam) or is_idle(fam)) else 0,
+                    "window": False, "hits_done": 0,
+                    "dmg_pre": 0, "dmg_win": 0, "dealt_win": 0,
+                    "first_hit": None, "dist": round(dist, 2)}
 
     # ---------------------------------------------------------------- episódios
     def start_episode(self, s):
         self.ep += 1
         self.ep_t0 = self.t
         self.ep_dmg = 0
+        self.ep_dealt = 0
         self.vlife = s["player"]["maxhp"]
-        self.ep_boss_hp0 = s["boss"]["hp"] if s.get("boss") else None
 
-    def end_episode(self, s, result):
-        boss = s.get("boss") or {}
-        boss_dmg = (self.ep_boss_hp0 or 0) - boss.get("hp", 0)
-        self.epw.writerow([self.ep, result, round(self.t - self.ep_t0, 1), self.ep_dmg, boss_dmg,
+    def end_episode(self, result):
+        self.epw.writerow([self.ep, result, round(self.t - self.ep_t0, 1), self.ep_dmg, self.ep_dealt,
                            time.strftime("%Y-%m-%d %H:%M:%S")])
         self.epf.flush()
-        self.results.append(result)
-        self.results = self.results[-200:]
+        self.results = (self.results + [result])[-200:]
+        self.dealt_hist = (self.dealt_hist + [self.ep_dealt])[-200:]
         word = {"V": "VITÓRIA", "D": "derrota", "E": "empate (tempo)"}[result]
-        print(f"\n  luta {self.ep}: {word}  ({self.t - self.ep_t0:.0f}s, levou {self.ep_dmg} de dano)")
+        print(("\n" if TTY else "") + f"  luta {self.ep}: {word}  ({self.t - self.ep_t0:.0f}s, levou {self.ep_dmg}, "
+              f"causou {self.ep_dealt})  [{time.strftime('%H:%M:%S')}]", flush=True)
         self.close_occ()
+        self.tr = Tracker()
+        self.bot.input()
         self.bot.heal(player=True, boss=True)        # recomeça a luta
         self.ep_t0 = None
 
@@ -271,20 +318,27 @@ class Trainer:
         if "dmg" not in p:
             sys.exit("\nO plugin está desatualizado (não envia o dano). Feche o jogo, rode  bash build.sh  e abra de novo.")
 
-        # dano levado neste passo
         dmg_total = p["dmg"]
         delta = 0 if self.last_dmg is None else max(0, dmg_total - self.last_dmg)
         self.last_dmg = dmg_total
 
         if not boss or boss.get("maxhp", 0) <= 0:
             self.bot.input()
+            self.last_boss_hp = None
             if self.no_boss_since is None:
                 self.no_boss_since = time.time()
-            elif time.time() - self.no_boss_since > 15:
-                print("\r  Sem chefe na tela. O Penitente está na arena da Crescencia, com a luta começada?      ",
-                      end="", flush=True)
+            elif time.time() - self.no_boss_since > 15 and time.time() >= self.next_status:
+                self.next_status = time.time() + 60
+                print(("\r" if TTY else "") + "  Sem chefe na tela: leve o Penitente até a Crescencia e comece a luta. "
+                      f"[{time.strftime('%H:%M:%S')}]", end="" if TTY else "\n", flush=True)
             return
         self.no_boss_since = None
+
+        # dano causado na chefe (queda de hp; a cura do fim de luta é ignorada)
+        dealt = 0
+        if self.last_boss_hp is not None and boss["hp"] < self.last_boss_hp:
+            dealt = self.last_boss_hp - boss["hp"]
+        self.last_boss_hp = boss["hp"]
 
         if self.ep_t0 is None:
             # depois de curar a chefe, espera a cura aparecer antes de começar a próxima luta
@@ -292,72 +346,88 @@ class Trainer:
                 self.bot.input()
                 return
             self.start_episode(s)
+            dealt = 0
 
         dx = boss["x"] - p["x"]
         toward = sign(dx) or 1.0
         dist = abs(dx)
 
-        # --- ocorrência de ataque (nova animação, ou a mesma recomeçando)
+        # --- ocorrência do golpe (família)
         a = main_anim(boss)
-        clip = a["clip"] if a else None
-        nt = a.get("nt", 0.0) if a else 0.0
-        restarted = self.occ is not None and clip == self.occ["clip"] and nt < self.prev_nt - 0.5
-        if clip != (self.occ or {}).get("clip") or restarted:
+        ended, started = self.tr.update(a["clip"] if a else None, self.t)
+        if ended:
             self.close_occ()
-            if clip:
-                self.open_occ(clip, dist)
-        self.prev_nt = nt
+        if started:
+            self.open_occ(self.tr.fam, dist)
+        o = self.occ
+        in_window = o is not None and o["punish"] > 0 and punish_window(self.tr.fam, self.tr.phase) \
+            and o["hits_done"] < o["punish"]
+        if o is not None and punish_window(self.tr.fam, self.tr.phase):
+            o["window"] = True
 
-        # --- contabiliza dano
+        # --- contabiliza dano levado e causado
+        self.ep_dealt += dealt
         if delta > 0:
             self.ep_dmg += delta
             self.vlife -= delta
-            if self.occ:
-                self.occ["dmg"] += delta
-                if self.occ["first_hit"] is None:
-                    self.occ["first_hit"] = round(self.t - self.occ["t0"], 3)
+        if o is not None:
+            if o["window"]:
+                o["dmg_win"] += delta
+                o["dealt_win"] += dealt
+            else:
+                o["dmg_pre"] += delta
+                if delta > 0 and o["first_hit"] is None:
+                    o["first_hit"] = round(self.tr.since(self.t), 3)
 
         # --- fim de luta?
         frac = boss["hp"] / max(1, boss["maxhp"])
         if self.vlife <= 0:
-            self.end_episode(s, "D"); return
+            self.end_episode("D"); return
         if frac <= args.win_frac:
-            self.end_episode(s, "V"); return
+            self.end_episode("V"); return
         if self.t - self.ep_t0 > args.max_episode:
-            self.end_episode(s, "E"); return
+            self.end_episode("E"); return
 
-        # --- reação aprendida para este ataque
-        cand = self.occ["cand"] if self.occ else "auto"
-        if cand != "auto" and not self.occ["reacted"]:
-            kind, delay = parse_cand(cand)
-            if self.t - self.occ["t0"] >= delay:
-                self.act(kind, toward)
-                self.occ["reacted"] = True
+        # --- defesa aprendida para este golpe (tempo desde o início da ocorrência)
+        cand = o["def"] if o else "auto"
+        if cand != "auto" and not o["reacted"] and not o["window"]:
+            kind, delay = cand.split("@")
+            if self.tr.since(self.t) >= float(delay):
+                self.dodge(kind, toward)
+                o["reacted"] = True
                 return
 
         if self.t < self.busy_until:
             return
 
-        # --- esquiva genérica (só quando o ataque atual não está em teste)
+        # --- punição aprendida (recovery / idle): anda até a chefe e bate N vezes
+        if in_window:
+            if dist > ATTACK_RANGE:
+                self.bot.input(h=toward)
+            elif self.t >= self.next_attack:
+                self.bot.input(h=toward * 0.3)
+                self.bot.tap("Attack", 2)
+                self.next_attack = self.t + PUNISH_COOLDOWN
+                o["hits_done"] += 1
+            else:
+                self.bot.input()
+            return
+
+        # --- esquiva genérica (só quando a defesa deste golpe ainda é "auto")
         if cand == "auto" and self.t >= self.next_dodge:
             for h in s.get("hazards", []):
                 hx = abs(h["x"] - p["x"]) - h["w"] / 2
                 bottom, top = h["y"] - h["h"] / 2, h["y"] + h["h"] / 2
                 if hx < 1.2 and bottom < p["y"] + 2.0 and top > p["y"] - 0.5:
-                    self.act("jump" if bottom < p["y"] + 0.8 else "dash_away", toward)
+                    self.dodge("jump" if bottom < p["y"] + 0.8 else "dash_away", toward)
                     return
 
-        # --- neutro: distância e um ataque por janela
+        # --- neutro: só mantém a distância (atacar é decisão da punição aprendida)
         h = 0.0
         if dist > KEEP_MAX:
             h = toward
         elif dist < KEEP_MIN:
             h = -toward
-        if dist <= ATTACK_RANGE and self.t >= self.next_attack and not s.get("hazards"):
-            self.bot.input(h=toward * 0.3)
-            self.bot.tap("Attack", 2)
-            self.next_attack = self.t + ATTACK_COOLDOWN
-            return
         self.bot.input(h=h)
 
     # ---------------------------------------------------------------- relatórios
@@ -366,80 +436,127 @@ class Trainer:
         if now >= self.next_save:
             self.next_save = now + 30
             self.L.save()
-            self.L.export_attacks()
+            self.L.export_attacks(args.attacks)
             self.ev.flush()
         if now >= self.next_report:
             self.next_report = now + 60
             self.write_report()
-        boss = s.get("boss")
-        bt = f"chefe {boss['hp']}/{boss['maxhp']}" if boss else "sem chefe"
-        vl = f"{max(0, self.vlife)}" if self.vlife is not None else "-"
-        last = "".join(self.results[-20:])
-        print(f"\r[luta {self.ep}] vida virtual {vl:>4} | {bt} | {(self.occ or {}).get('clip', '-')[:28]:28s} "
-              f"{(self.occ or {}).get('cand', ''):16s} | últimas: {last:20s}", end="", flush=True)
+        if TTY:
+            boss = s.get("boss")
+            bt = f"chefe {boss['hp']}/{boss['maxhp']}" if boss else "sem chefe"
+            vl = f"{max(0, self.vlife)}" if self.vlife is not None else "-"
+            o = self.occ or {}
+            print(f"\r[luta {self.ep}] vida {vl:>4} | {bt} | {str(o.get('fam', '-'))[:16]:16s} "
+                  f"{self.tr.phase or '-':12s} def={o.get('def', ''):16s} pun={o.get('punish', '-')} "
+                  f"| {''.join(self.results[-20:]):20s}", end="", flush=True)
 
     def write_report(self):
-        r = self.results
+        r, dh = self.results, self.dealt_hist
+
         def rate(xs):
             return f"{100 * xs.count('V') / len(xs):.0f}%" if xs else "-"
+
+        def avg(xs):
+            return f"{sum(xs) / len(xs):.0f}" if xs else "-"
+
         hours = (time.time() - self.wall0) / 3600
         lines = [
-            f"Relatório do treino  ({time.strftime('%Y-%m-%d %H:%M:%S')})",
-            f"Lutas no total: {self.ep}   nesta sessão: {len(r)}   tempo desta sessão: {hours:.2f} h",
+            f"Relatório do treino v2 (por golpe)  ({time.strftime('%Y-%m-%d %H:%M:%S')})",
+            f"DANO MÉDIO NA CHEFE POR LUTA  últimas 20: {avg(dh[-20:])}   20 anteriores: {avg(dh[-40:-20])}"
+            f"   melhor luta: {max(dh) if dh else '-':.0f}" if dh else "DANO MÉDIO NA CHEFE POR LUTA: -",
+            f"Lutas no total: {self.ep}   tempo desta sessão: {hours:.2f} h   k (peso do dano causado) = {args.k}",
             f"Taxa de vitória  últimas 20: {rate(r[-20:])}   últimas 100: {rate(r[-100:])}",
             f"Últimos resultados (V=vitória D=derrota E=empate): {''.join(r[-40:])}",
             "",
-            f"{'ataque':38s} {'visto':>6s} {'acerta em':>9s} {'melhor reação':>18s} {'dano/vez':>8s} {'auto':>6s}",
+            f"{'golpe':16s} {'visto':>6s} {'espelho':>7s} {'acerta em':>9s} {'melhor reação':>18s} {'levou/vez':>9s} "
+            f"{'auto':>5s} | {'punição':>7s} {'causou/vez':>10s} {'levou/vez':>9s}",
         ]
         for name, d in sorted(self.L.data.items(), key=lambda kv: -kv[1]["seen"]):
             hit = f"{st.median(d['hit_offsets']):.2f}s" if d["hit_offsets"] else "nunca"
-            best, mean = self.L.best(name)
-            a = d["cands"].get("auto")
-            auto = f"{a['dmg'] / a['n']:.0f}" if a and a["n"] else "-"
-            lines.append(f"{name[:38]:38s} {d['seen']:6d} {hit:>9s} {best:>18s} "
-                         f"{(f'{mean:.0f}' if mean is not None else '-'):>8s} {auto:>6s}")
+            best, mean = self.L.best_defense(name)
+            a = d["defense"].get("auto")
+            auto = f"{a['cost'] / a['n']:.0f}" if a and a["n"] else "-"
+            pb, _ = self.L.best_punish(name)
+            if pb is not None:
+                ps = d["punish"][pb]
+                pun = f"{pb} golpes"
+                dealt = f"{ps['dealt'] / ps['n']:.0f}"
+                taken = f"{ps['taken'] / ps['n']:.0f}"
+            else:
+                tried = sum(v["n"] for v in d["punish"].values())
+                pun, dealt, taken = (f"({tried} t)" if tried else "-"), "-", "-"
+            lines.append(f"{name[:16]:16s} {d['seen']:6d} {d['mirror']:7d} {hit:>9s} {best or 'auto':>18s} "
+                         f"{(f'{mean:.0f}' if mean is not None else '-'):>9s} {auto:>5s} | {pun:>7s} {dealt:>10s} {taken:>9s}")
+        lines += ["", "acerta em = mediana do 1º acerto desde o início do golpe (anticipation).",
+                  "punição = golpes na recovery/idle; custo = levou - k * causou."]
         with open(REPORT_PATH, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
     def close(self):
         self.close_occ()
         self.L.save()
-        self.L.export_attacks()
+        self.L.export_attacks(args.attacks)
         self.write_report()
         self.ev.close()
         self.epf.close()
 
 
 # ================================================================== principal
+_next_heart = 0.0
+
+
+def heartbeat():
+    """Marca que o jogo está mandando estados (o treino_noturno.sh usa para detectar travamento)."""
+    global _next_heart
+    now = time.time()
+    if now >= _next_heart:
+        _next_heart = now + 5
+        try:
+            with open(HEART_PATH, "w") as f:
+                f.write(f"{now:.0f}\n")
+        except OSError:
+            pass
+
+
+def current_speed():
+    try:
+        with open(SPEED_PATH) as f:
+            return float(f.read().strip())
+    except (OSError, ValueError):
+        return args.speed
+
+
 def run_once(learner):
-    with BlasBot(host=args.host, timeout=120) as bot:
+    with BlasBot(host=args.host, port=args.port, timeout=120) as bot:
+        bot.sock.settimeout(60)          # jogo travado: sem estado por 60 s -> reconecta
+        speed = current_speed()
         bot.god(True)
-        bot.timescale(args.speed)
+        bot.timescale(speed)
         bot.enable(True)
         tr = Trainer(bot, learner)
-        print(f"Treinando a {args.speed}x. F8 no jogo pausa. Ctrl+C encerra. Relatório: python/{REPORT_PATH}")
+        print(f"Treinando a {speed}x. F8 no jogo pausa. Ctrl+C encerra. Relatório: python/{REPORT_PATH}  "
+              f"[{time.strftime('%H:%M:%S')}]", flush=True)
         try:
             for s in bot.states():
                 if s.get("type") != "state":
                     continue
+                heartbeat()
                 if not s.get("bot"):
                     continue           # pausado com F8
                 tr.step(s)
                 tr.periodic(s)
         finally:
             tr.close()
-            try:
-                bot.god(False)
-            except OSError:
-                pass
+            # Mantém invencível ao sair: o bot solta o controle e a chefe continuaria batendo.
+            # F10 no jogo desliga a invencibilidade quando você reassumir.
+            print("\nO Penitente continua INVENCÍVEL (F10 no jogo desliga).", flush=True)
 
 
 if __name__ == "__main__":
+    if args.reset and os.path.isdir(OUT):
+        shutil.rmtree(OUT)
+        os.makedirs(OUT, exist_ok=True)
     learner = Learner(LEARN_PATH, reset=args.reset)
-    if args.reset:
-        for pth in (EP_PATH, EV_PATH, REPORT_PATH):
-            if os.path.exists(pth):
-                os.remove(pth)
     while True:
         try:
             run_once(learner)
@@ -447,6 +564,7 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             print("\nEncerrado. Aprendizado salvo.")
             break
-        except ConnectionError as e:
-            print(f"\n{e}  Tentando reconectar em 10 s (o jogo fechou?)...")
+        except (ConnectionError, socket.timeout, OSError) as e:
+            print(f"\n{e}  Tentando reconectar em 10 s (o jogo fechou ou travou?)  [{time.strftime('%H:%M:%S')}]",
+                  flush=True)
             time.sleep(10)

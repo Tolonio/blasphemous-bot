@@ -34,7 +34,8 @@ import os
 import sys
 import time
 
-from blasbot import BlasBot
+from blasbot import BlasBot, main_anim
+from families import Tracker, punish_window
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--speed", type=float, default=1.0)
@@ -46,6 +47,7 @@ ap.add_argument("--win-frac", type=float, default=0.15)
 ap.add_argument("--max-luta", type=float, default=240.0, help="segundos de jogo até declarar empate")
 ap.add_argument("--params", default="fsm_params.json")
 ap.add_argument("--host", default="127.0.0.1")
+ap.add_argument("--port", type=int, default=7777)
 args = ap.parse_args()
 
 DEFAULTS = {
@@ -89,10 +91,15 @@ def load_params():
 
 
 def load_attacks():
+    """attacks.json v2 (por golpe, gerado pelo trainer): {família: {reaction, delay, punish}}."""
     if not os.path.exists("attacks.json"):
         return {}
     with open("attacks.json", encoding="utf-8") as f:
-        return json.load(f).get("attacks", {})
+        d = json.load(f)
+    if d.get("version") != 2:
+        print("Aviso: attacks.json no formato antigo (por animação); ignorando. Rode o trainer v2.")
+        return {}
+    return d.get("families", {})
 
 
 def sign(x):
@@ -103,12 +110,6 @@ def clamp(x, lo=-1.0, hi=1.0):
     return max(lo, min(hi, x))
 
 
-def main_anim(boss):
-    for a in (boss or {}).get("anims") or []:
-        if a and a.get("clip"):
-            return a
-    return None
-
 
 class FSM:
     def __init__(self, bot, P, attacks):
@@ -117,7 +118,8 @@ class FSM:
         self.state, self.state_t0, self.reason = "NEUTRO", 0.0, "início"
         self.state_dmg = 0
         # ataque atual da chefe
-        self.clip, self.clip_t0, self.reacted, self.prev_nt = None, 0.0, False, 0.0
+        self.tr = Tracker()                     # golpe atual (família) e fase
+        self.clip, self.reacted, self.punish_seq = None, False, -1
         # temporizadores
         self.busy_until = self.next_attack = self.next_dodge = self.next_heal = 0.0
         self.dodge_dmg = 0
@@ -224,23 +226,29 @@ class FSM:
         dist = abs(dx)
         rel_v = p.get("vx", 0.0) * toward      # > 0 = Penitente se aproximando
 
-        # ataque atual da chefe (nova animação ou a mesma recomeçando)
+        # golpe atual da chefe (família); tempos desde o início da ocorrência (anticipation)
         a = main_anim(boss)
-        clip = a["clip"] if a else None
-        nt = a.get("nt", 0.0) if a else 0.0
-        if clip != self.clip or (clip and nt < self.prev_nt - 0.5):
-            self.clip, self.clip_t0, self.reacted = clip, self.t, False
-        self.prev_nt = nt
+        _, started = self.tr.update(a["clip"] if a else None, self.t)
+        if started:
+            self.reacted = False
+        clip = self.clip = self.tr.fam
         rule = self.A.get(clip or "", {})
         reaction = rule.get("reaction", "ignore")
         in_band = rule.get("min_dist", 0) <= dist <= rule.get("max_dist", 99)
-        since = self.t - self.clip_t0
+        since = self.tr.since(self.t)
+        learned_punish = rule.get("punish")
+        window = punish_window(self.tr.fam, self.tr.phase)
+        # punição aprendida: ao entrar na recovery/idle, bate N vezes (andando até a chefe)
+        if window and learned_punish is not None and self.punish_seq != self.tr.seq:
+            self.punish_seq = self.tr.seq
+            self.punish_left = int(learned_punish)
+            self.punish_until = self.t + P["punish_window"]
 
         # 1) ESQUIVAR trava tudo até acabar
         if self.state == "ESQUIVAR":
             if self.t < self.busy_until:
                 return
-            if self.dodge_dmg == 0:          # esquiva limpa -> janela de punição
+            if self.dodge_dmg == 0 and not self.A:   # sem aprendizado: pune após esquiva limpa
                 self.punish_until = self.t + P["punish_window"]
                 self.punish_left = int(P["punish_hits"])
             self.go("NEUTRO", "esquiva terminou")
@@ -272,7 +280,7 @@ class FSM:
                         return
 
         # 4) punir depois de esquiva limpa
-        if self.punish_left > 0 and self.t < self.punish_until and dist <= P["attack_range"] + 0.6:
+        if self.punish_left > 0 and self.t < self.punish_until:
             self.go("PUNIR", f"janela de punição ({self.punish_left} golpes)")
             if self.t >= self.next_attack:
                 self.bot.input(h=toward * 0.3); self.bot.tap("Attack", 2)
@@ -292,8 +300,9 @@ class FSM:
             self.next_heal = self.t + P["heal_cooldown"]
             return
 
-        # 6) atacar se no alcance e sem perigo
-        if dist <= P["attack_range"] and not hazards and self.t >= self.next_attack:
+        # 6) atacar se no alcance e sem perigo (só para golpes sem punição aprendida)
+        if (learned_punish is None and dist <= P["attack_range"] and not hazards
+                and self.t >= self.next_attack):
             self.go("ATACAR", f"no alcance ({dist:.2f})")
             self.bot.input(h=toward * 0.3); self.bot.tap("Attack", 2)
             self.next_attack = self.t + P["attack_cooldown"]
@@ -372,7 +381,7 @@ def main():
     P, A = load_params(), load_attacks()
     if not A:
         print("Aviso: sem attacks.json; só a esquiva geométrica vai funcionar. Rode o trainer antes.")
-    with BlasBot(host=args.host) as bot:
+    with BlasBot(host=args.host, port=args.port) as bot:
         bot.god(args.god or args.treino)
         bot.timescale(args.speed)
         bot.enable(True)
@@ -392,10 +401,9 @@ def main():
             print(f"\n{e}")
         finally:
             fsm.close()
-            try:
-                bot.god(False)
-            except OSError:
-                pass
+            # Mantém invencível ao sair: o bot solta o controle e a chefe continuaria batendo.
+            # F10 no jogo desliga a invencibilidade quando você reassumir.
+            print("\nO Penitente continua INVENCÍVEL (F10 no jogo desliga).")
     print(f"\nFim. Resumo em python/{RESUMO}")
 
 

@@ -13,7 +13,7 @@ import argparse
 import json
 import os
 import time
-from blasbot import BlasBot
+from blasbot import BlasBot, main_anim
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--god", action="store_true")
@@ -32,10 +32,8 @@ ATTACK_COOLDOWN = cfg.get("attack_cooldown", 0.55)   # "ataque só uma vez" (gui
 HEAL_BELOW = cfg.get("heal_below", 0.35)
 
 def main_clip(boss):
-    for a in (boss or {}).get("anims") or []:
-        if a and a.get("clip"):
-            return a["clip"]
-    return None
+    a = main_anim(boss)
+    return a["clip"] if a else None
 
 def sign(x):
     return 1.0 if x > 0 else -1.0 if x < 0 else 0.0

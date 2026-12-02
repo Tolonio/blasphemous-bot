@@ -7,3 +7,6 @@ backup-save/
 recordings/
 python/recordings/
 python/training/
+python/training_v1/
+python/__pycache__/
+python/tests/__pycache__/

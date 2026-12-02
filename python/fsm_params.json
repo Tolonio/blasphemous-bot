@@ -1,0 +1,20 @@
+{
+  "keep_min": 1.5,
+  "keep_max": 3.5,
+  "target_dist": 2.4,
+  "kp": 0.9,
+  "kd": 0.08,
+  "deadband": 0.25,
+  "attack_range": 2.6,
+  "attack_cooldown": 0.55,
+  "punish_hits": 2,
+  "punish_window": 0.9,
+  "punish_cooldown": 0.35,
+  "dodge_time": 0.35,
+  "dodge_cooldown": 0.3,
+  "guard_lead": 0.6,
+  "hazard_dx": 1.2,
+  "hazard_low": 0.8,
+  "heal_below": 0.35,
+  "heal_cooldown": 3.0
+}

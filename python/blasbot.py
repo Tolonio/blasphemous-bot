@@ -118,3 +118,15 @@ class BlasBot:
 
 # Botões aceitos: Attack, Dash, Jump, Flask, Prayer, WeaponArt, Interact,
 #                 NextWeapon, PrevWeapon, Weapon1, Weapon2, Weapon3
+
+
+# Animações da chefe que não são ataques (ficam em animators secundários ou ocultos)
+IGNORED_CLIPS = {"", "Empty Anim", "Common Hidden Anim"}
+
+
+def main_anim(boss):
+    """Animação principal da chefe, ignorando clips vazios/ocultos."""
+    for a in (boss or {}).get("anims") or []:
+        if a and a.get("clip") not in IGNORED_CLIPS and a.get("clip") is not None:
+            return a
+    return None
