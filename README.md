@@ -14,7 +14,7 @@
    MelonLoader + ModdingAPI + UIFramework + DebugMod (de `tools/`), .NET SDK 8 e Python (via winget)
    e compila o plugin.
 3. Se ele pedir, abra o jogo **uma vez** (para o MelonLoader gerar as bibliotecas), feche e rode `build.bat`.
-4. Se a Steam Cloud não trouxer sua campanha, rode `restaurar_save.bat`.
+4. Seu save vem pela Steam Cloud. (`restaurar_save.bat` só funciona com um backup local em `backup-save/`, que não vai para o GitHub.)
 
 ## 0b. Linux / Ubuntu (jogo pelo Proton)
 ```bash
@@ -27,7 +27,7 @@ bash setup_linux.sh        # rode de novo depois de cada passo que ele pedir
   `WINEDLLOVERRIDES="version=n,b" %command%`
 - O setup instala o .NET Desktop Runtime 6 dentro do Proton (clique **Install** nas 2 janelas).
 - Depois: `bash build.sh` (compilar) e `bash bot.sh test | gravar | analisar | lutar`.
-- Save: `bash restaurar_save_linux.sh` se a Steam Cloud não trouxer a campanha.
+- Save: vem pela Steam Cloud (`restaurar_save_linux.sh` usa um backup local em `backup-save/`, fora do GitHub).
 
 ## 1. Compilar o plugin
 Feche o jogo e dê dois cliques em `build.bat`. Ele compila e já copia
@@ -54,5 +54,15 @@ Para cada animação da chefe: `reaction` = `ignore | jump | dash_away | dash_th
 `delay` (segundos após o início da animação) e faixa de distância.
 
 ## Backup
-O save original está em `backup-save/`. Para restaurar, copie o conteúdo de volta para
-`%USERPROFILE%\AppData\LocalLow\The Game Kitchen\Blasphemous 2\`.
+`backup-save/` é só local (está no `.gitignore`): nunca suba seu save para o GitHub.
+
+## Licença
+Código deste repositório: MIT (veja `LICENSE`).
+Os arquivos em `tools/` são de terceiros e seguem as licenças dos projetos originais:
+[MelonLoader](https://github.com/LavaGang/MelonLoader),
+[BlasII.ModdingTools](https://github.com/BrandenEK/BlasII.ModdingTools),
+[ModdingAPI](https://github.com/BrandenEK/BlasII.ModdingAPI),
+[DebugMod](https://github.com/BrandenEK/BlasII.DebugMod),
+[UIFramework](https://github.com/BrandenEK/BlasII.Framework.UI).
+Blasphemous 2 é da The Game Kitchen / Team17; nenhum arquivo do jogo está neste repositório.
+

@@ -3,3 +3,6 @@ plugin/obj/
 plugin/Directory.Build.props
 python/__pycache__/
 *.pyc
+backup-save/
+recordings/
+python/recordings/
