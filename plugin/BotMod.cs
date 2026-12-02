@@ -229,6 +229,11 @@ public class BotMod : MelonMod
                 _sendEvery = Math.Max(1, root.GetProperty("v").GetInt32());
                 break;
 
+            case "set_axis":
+                // {"cmd":"set_axis","name":"Engagement","v":7}: índice do eixo do R2 (gancho do chicote)
+                InputInjector.SetEngagementAxis(root.GetProperty("v").GetInt32());
+                break;
+
             case "diag":
                 InputInjector.Diagnostics = root.GetProperty("v").GetBoolean();
                 break;

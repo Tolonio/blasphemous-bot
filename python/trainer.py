@@ -59,6 +59,8 @@ ap.add_argument("--max-episode", type=float, default=240.0, help="segundos de jo
 ap.add_argument("--out", default="training", help="pasta de saída")
 ap.add_argument("--attacks", default="attacks.json")
 ap.add_argument("--sem-argolas", action="store_true", help="desliga o parkour nas argolas (fogo no chão)")
+ap.add_argument("--eixo-r2", type=int, default=None,
+                help="índice do eixo do R2/Engagement (gancho); o plugin salva e lembra nas próximas vezes")
 ap.add_argument("--host", default="127.0.0.1")
 ap.add_argument("--port", type=int, default=7777)
 args = ap.parse_args()
@@ -620,6 +622,14 @@ def run_once(learner):
         speed = current_speed()
         bot.god(True)
         bot.send(cmd="boss_floor", v=args.boss_floor)   # plugin antigo ignora
+        eixo = args.eixo_r2
+        if eixo is None and os.path.exists(os.path.join(OUT, "eixo_r2.txt")):
+            try:
+                eixo = int(open(os.path.join(OUT, "eixo_r2.txt")).read().strip())
+            except ValueError:
+                eixo = None
+        if eixo is not None:
+            bot.send(cmd="set_axis", name="Engagement", v=eixo)
         bot.timescale(speed)
         bot.enable(True)
         tr = Trainer(bot, learner)

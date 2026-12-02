@@ -377,6 +377,41 @@ internal static class InputInjector
         MelonLogger.Msg($"[BlasBot] Você apertou: 0x{fresh:X} = {string.Join(" / ", names)}");
     }
 
+    private static string AxesFile =>
+        System.IO.Path.Combine(Environment.CurrentDirectory, "Modding", "config", "BlasBot_eixos.txt");
+
+    /// <summary>Índice salvo em Modding/config/BlasBot_eixos.txt ("Engagement=7"), senão o padrão.</summary>
+    private static int SavedAxis(string name, int fallback)
+    {
+        try
+        {
+            foreach (var line in System.IO.File.ReadAllLines(AxesFile))
+            {
+                var kv = line.Split('=');
+                if (kv.Length == 2 && kv[0].Trim() == name && int.TryParse(kv[1].Trim(), out int i))
+                {
+                    MelonLogger.Msg($"[BlasBot] Eixo '{name}' = índice {i} (salvo em BlasBot_eixos.txt)");
+                    return i;
+                }
+            }
+        }
+        catch { }
+        return fallback;
+    }
+
+    /// <summary>Comando set_axis: define (e salva) o índice do eixo do Engagement/R2.</summary>
+    public static void SetEngagementAxis(int idx)
+    {
+        _axisEngIdx = idx;
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(AxesFile));
+            System.IO.File.WriteAllText(AxesFile, $"Engagement={idx}\n");
+        }
+        catch { }
+        MelonLogger.Msg($"[BlasBot] Eixo 'Engagement' (R2) = índice {idx} (definido pelo cliente e salvo)");
+    }
+
     /// <summary>Eixos que a PESSOA mexe (bot desligado): mostra o índice de cada gatilho/analógico.</summary>
     private static void LogHumanAxes(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<float> axes)
     {
@@ -418,7 +453,7 @@ internal static class InputInjector
 
         if (_axisHIdx == -2) _axisHIdx = FindAxisIndex("Move Horizontal");
         if (_axisVIdx == -2) _axisVIdx = FindAxisIndex("Move Vertical");
-        if (_axisEngIdx == -2) _axisEngIdx = FindAxisIndex("Engagement");
+        if (_axisEngIdx == -2) _axisEngIdx = SavedAxis("Engagement", FindAxisIndex("Engagement"));
         try
         {
             var axes = __result.axes;
