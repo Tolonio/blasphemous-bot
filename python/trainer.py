@@ -9,7 +9,7 @@ Deixe o Penitente na arena da chefe (luta começada) e rode:
 
 Como funciona
 - O Penitente fica invencível, mas o treinador conta o dano numa "vida virtual".
-  Zerou = derrota. Chefe abaixo de 15% = vitória. Nos dois casos cura a chefe e recomeça.
+  Zerou = derrota. Chefe com 250 de vida ou menos = vitória (perto do fim, para ver todas as fases). Nos dois casos cura a chefe e recomeça.
 - As animações da chefe são agrupadas por golpe (família, veja families.py):
   BS201_ATK01_boss_anticipation -> attack -> recovery são UMA ocorrência do golpe BS201_ATK01.
   Os tempos contam desde o início da ocorrência (a anticipation, que é o aviso).
@@ -48,7 +48,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--speed", type=float, default=3.0, help="velocidade do jogo (padrão 3x)")
 ap.add_argument("--reset", action="store_true", help="esquece o aprendizado anterior")
 ap.add_argument("--k", type=float, default=0.5, help="peso do dano causado na chefe no custo da punição")
-ap.add_argument("--win-frac", type=float, default=0.15, help="vitória quando a chefe cai abaixo desta fração")
+ap.add_argument("--win-hp", type=int, default=250,
+                help="vitória quando a vida da chefe cai a este valor (perto do fim, para ver todas as fases;\n                     nunca deixe chegar a 0: ela morreria de verdade no save)")
+ap.add_argument("--boss-floor", type=int, default=120, help="piso de vida da chefe garantido pelo plugin")
 ap.add_argument("--max-episode", type=float, default=240.0, help="segundos de jogo até encerrar uma luta empatada")
 ap.add_argument("--out", default="training", help="pasta de saída")
 ap.add_argument("--attacks", default="attacks.json")
@@ -383,7 +385,7 @@ class Trainer:
         frac = boss["hp"] / max(1, boss["maxhp"])
         if self.vlife <= 0:
             self.end_episode("D"); return
-        if frac <= args.win_frac:
+        if boss["hp"] <= args.win_hp:
             self.end_episode("V"); return
         if self.t - self.ep_t0 > args.max_episode:
             self.end_episode("E"); return
@@ -531,6 +533,7 @@ def run_once(learner):
         bot.sock.settimeout(60)          # jogo travado: sem estado por 60 s -> reconecta
         speed = current_speed()
         bot.god(True)
+        bot.send(cmd="boss_floor", v=args.boss_floor)   # plugin antigo ignora
         bot.timescale(speed)
         bot.enable(True)
         tr = Trainer(bot, learner)

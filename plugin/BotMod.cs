@@ -46,6 +46,7 @@ public class BotMod : MelonMod
 
     private float _nextDiag;
     private ArenaReturn _arena;
+    private int _bossFloor;     // vida mínima da chefe (treino: ela nunca morre de verdade)
 
     public override void OnInitializeMelon()
     {
@@ -115,6 +116,7 @@ public class BotMod : MelonMod
             RefreshBoss();
             RefreshHits();
             _arena.Tick(PlayerHealth(out _), _bossHealth != null);
+            EnforceBossFloor();
         }
 
         ApplyTimeScale();
@@ -166,6 +168,7 @@ public class BotMod : MelonMod
                 InputInjector.ReleaseAll();
                 InputInjector.Enabled = false;
                 _desiredTimeScale = 1f;
+                _bossFloor = 0;          // sem bot: a luta volta a ser de verdade
                 break;
 
             case "enable":
@@ -202,6 +205,11 @@ public class BotMod : MelonMod
 
             case "god":
                 _god = root.GetProperty("v").GetBoolean();
+                break;
+
+            case "boss_floor":
+                // {"cmd":"boss_floor","v":120}: a chefe nunca fica abaixo disso (0 = desliga)
+                _bossFloor = root.GetProperty("v").GetInt32();
                 break;
 
             case "heal":
@@ -346,6 +354,17 @@ public class BotMod : MelonMod
             t = t.parent;
         }
         return Array.Empty<Animator>();
+    }
+
+    private void EnforceBossFloor()
+    {
+        if (_bossFloor <= 0 || _bossHealth == null) return;
+        try
+        {
+            int hp = _bossHealth.GetCurrentHealth();
+            if (hp > 0 && hp < _bossFloor) _bossHealth.SetCurrentHealth(_bossFloor);
+        }
+        catch { }
     }
 
     private void HealBoss()

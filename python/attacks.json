@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "families": {
+    "BS201_idle": {
+      "reaction": "ignore",
+      "delay": 0.0,
+      "punish": 2,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 218,
+      "_acerta_em": null
+    },
+    "BS201_moveRight": {
+      "reaction": "ignore",
+      "delay": 0.0,
+      "punish": null,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 42,
+      "_acerta_em": 1.11
+    },
+    "BS201_ATK02": {
+      "reaction": "jump",
+      "delay": 2.35,
+      "punish": 1,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 54,
+      "_acerta_em": 2.63
+    },
+    "BS201_ATK02-01": {
+      "reaction": "ignore",
+      "delay": 0.0,
+      "punish": null,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 7,
+      "_acerta_em": null
+    },
+    "BS201_ATK01": {
+      "reaction": "ignore",
+      "delay": 0.0,
+      "punish": 3,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 28,
+      "_acerta_em": 0.79
+    },
+    "BS201_moveLeft": {
+      "reaction": "ignore",
+      "delay": 0.0,
+      "punish": null,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 39,
+      "_acerta_em": 0.87
+    },
+    "BS201_ATK03": {
+      "reaction": "jump",
+      "delay": 0.65,
+      "punish": 1,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 43,
+      "_acerta_em": 0.77
+    },
+    "BS201_ATK04": {
+      "reaction": "ignore",
+      "delay": 0.0,
+      "punish": 1,
+      "min_dist": 0.0,
+      "max_dist": 99.0,
+      "_visto": 11,
+      "_acerta_em": 2.74
+    }
+  }
+}

@@ -43,7 +43,7 @@ ap.add_argument("--god", action="store_true", help="invencível (sem vida virtua
 ap.add_argument("--treino", action="store_true",
                 help="invencível + vida virtual: conta vitórias/derrotas e recomeça a luta sozinho")
 ap.add_argument("--lutas", type=int, default=0, help="com --treino: para depois de N lutas (0 = sem fim)")
-ap.add_argument("--win-frac", type=float, default=0.15)
+ap.add_argument("--win-hp", type=int, default=250, help="vitória (modo --treino) com a chefe nesta vida")
 ap.add_argument("--max-luta", type=float, default=240.0, help="segundos de jogo até declarar empate")
 ap.add_argument("--params", default="fsm_params.json")
 ap.add_argument("--host", default="127.0.0.1")
@@ -216,7 +216,7 @@ class FSM:
             frac = boss["hp"] / max(1, boss["maxhp"])
             if self.vlife <= 0:
                 return self.end_fight(boss, "D")
-            if frac <= args.win_frac:
+            if boss["hp"] <= args.win_hp:
                 return self.end_fight(boss, "V")
             if self.t - self.ep_t0 > args.max_luta:
                 return self.end_fight(boss, "E")
