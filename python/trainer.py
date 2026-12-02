@@ -274,6 +274,8 @@ class Trainer:
         last = int(rows[-1]["luta"])
         self.luta = last + 1 if rows[-1]["resultado"] == "V" else last
         self.lives_in_fight = 0 if rows[-1]["resultado"] == "V" else len(per[last])
+        # retomando no meio de uma luta: continua de onde está (não espera a chefe ser curada)
+        self.wait_heal = rows[-1]["resultado"] == "V"
         self.results = [r["resultado"] for r in rows][-200:]
         return [float(r["dano_na_chefe"]) for r in rows][-200:]
 
@@ -386,9 +388,16 @@ class Trainer:
             # nova luta: espera a cura da chefe aparecer; nova vida na mesma luta: segue direto
             if self.wait_heal:
                 if boss["hp"] / max(1, boss["maxhp"]) < 0.5:
+                    # a cura pedida não apareceu em 5 s (jogo reiniciado, comando perdido): pede de novo
+                    if getattr(self, "heal_wait_t", None) is None:
+                        self.heal_wait_t = self.t
+                    elif self.t - self.heal_wait_t > 5:
+                        self.bot.heal(player=True, boss=True)
+                        self.heal_wait_t = self.t
                     self.bot.input()
                     return
                 self.wait_heal = False
+                self.heal_wait_t = None
             self.start_episode(s)
             dealt = 0
 
