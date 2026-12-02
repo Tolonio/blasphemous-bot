@@ -563,6 +563,35 @@ class Trainer:
 _next_heart = 0.0
 
 
+DEMO_PATH = os.path.join(OUT, "demo.jsonl")
+_demo = {"next": 0.0, "f": None, "was": False}
+
+
+def record_demo(s):
+    """Bot pausado (F8): grava o que VOCÊ faz (10x/s) para o bot aprender o parkour."""
+    now = time.time()
+    if not _demo["was"]:
+        _demo["was"] = True
+        print(f"\n  [F8] bot pausado: gravando sua demonstração em python/{DEMO_PATH}  [{time.strftime('%H:%M:%S')}]",
+              flush=True)
+    if now < _demo["next"]:
+        return
+    _demo["next"] = now + 0.1
+    if _demo["f"] is None:
+        _demo["f"] = open(DEMO_PATH, "a", encoding="utf-8")
+    p, b = s["player"], s.get("boss") or {}
+    a = main_anim(b) or {}
+    fire = [h for h in s.get("hazards") or [] if h.get("w", 0) >= 3 and h.get("h", 9) <= 2]
+    _demo["f"].write(json.dumps({
+        "hora": time.strftime("%H:%M:%S"), "t": round(s["t"], 2),
+        "pen": [round(p["x"], 2), round(p["y"], 2), round(p.get("vx", 0), 1), round(p.get("vy", 0), 1)],
+        "anim": (p.get("anim") or {}).get("clip"), "held": s.get("held"), "argola": p.get("ring"),
+        "chefe": [round(b.get("x", 0), 2), round(b.get("y", 0), 2), a.get("clip")],
+        "fogo": len(fire), "fogo_y": round(min(h["y"] for h in fire), 2) if fire else None,
+        "argolas": s.get("rings")}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    _demo["f"].flush()
+
+
 def heartbeat():
     """Marca que o jogo está mandando estados (o treino_noturno.sh usa para detectar travamento)."""
     global _next_heart
@@ -601,7 +630,14 @@ def run_once(learner):
                     continue
                 heartbeat()
                 if not s.get("bot"):
-                    continue           # pausado com F8
+                    if not _demo["was"]:
+                        bot.timescale(1)   # você joga em velocidade normal
+                    record_demo(s)     # pausado com F8: grava a demonstração
+                    continue
+                if _demo["was"]:
+                    _demo["was"] = False
+                    bot.timescale(speed)
+                    print(f"\n  [F8] bot de volta  [{time.strftime('%H:%M:%S')}]", flush=True)
                 tr.step(s)
                 tr.periodic(s)
         finally:

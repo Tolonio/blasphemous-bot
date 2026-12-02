@@ -53,7 +53,7 @@ def boss_script():
 
 def serve(c):
     st = {"px": 0.0, "py": 0.0, "vy": 0.0, "air_jumps": 1, "ring": None, "bx": 3.0, "bhp": BOSS_HP, "dmg": 0,
-          "h": 0.0, "dodge": 0, "god": False, "atk": 0, "jump": 0, "next_fire": 0.0}
+          "h": 0.0, "v": 0.0, "grapple": 0, "pull_until": -1.0, "dodge": 0, "god": False, "atk": 0, "jump": 0, "next_fire": 0.0}
     buf, t = b"", 0.0
     c.setblocking(False)
     c.sendall(b'{"type":"hello"}\n')
@@ -77,8 +77,11 @@ def serve(c):
             cmd = m["cmd"]
             if cmd == "input":
                 st["h"] = m.get("h", 0)
+                st["v"] = m.get("v", 0)
             elif cmd == "tap" and m["button"] == "Jump":
                 st["jump"] += 1
+            elif cmd == "tap" and m["button"] == "Engagement":
+                st["grapple"] += 1
             elif cmd == "tap" and m["button"] == "Dash":
                 st["dodge"] = DODGE_FR
             elif cmd == "tap" and m["button"] == "Attack":
@@ -99,6 +102,13 @@ def serve(c):
                 st["vy"] = JUMP_V; st["dodge"] = DODGE_FR; st["air_jumps"] = 1
             elif st["air_jumps"] > 0:
                 st["vy"] = JUMP_V; st["air_jumps"] -= 1
+        # gancho do chicote (R2/Engagement) com cima: puxa o Penitente para o alto em direção à chefe
+        while st["grapple"] > 0:
+            st["grapple"] -= 1
+            if st["v"] > 0.5 and st["ring"] is None:
+                st["vy"] = 11.0
+                st["pull_until"] = t + 0.45
+                st["h"] = 1.0 if st["bx"] >= st["px"] else -1.0
         if st["ring"] is not None and not rings:
             st["ring"] = None                              # argolas sumiram: cai
         if st["ring"] is None:
@@ -133,7 +143,9 @@ def serve(c):
             if fam != prev_fam or "anticipation" in clip:
                 occ_t0, hit_done = t, False
         s = {"type": "state", "t": round(t, 4), "ut": time.time(), "ts": 1, "bot": True,
-             "player": {"x": st["px"], "y": st["py"], "vx": st["h"] * 5, "vy": st["vy"], "hp": 270, "maxhp": 270,
+             "player": {"anim": {"clip": "Player_MA201_MidAir_TiltUp_WHIP_WhipPull_NoChain"
+                                 if t < st["pull_until"] else "Player_Idle"},
+                        "x": st["px"], "y": st["py"], "vx": st["h"] * 5, "vy": st["vy"], "hp": 270, "maxhp": 270,
                         "dmg": st["dmg"], "ring": st["ring"] is not None},
              "rings": [[rx, ry, 0.5, 1] for rx, ry in rings],
              "boss": {"name": "BS201", "x": st["bx"], "y": 0, "hp": st["bhp"], "maxhp": BOSS_HP,

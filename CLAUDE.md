@@ -10,8 +10,11 @@ Responda em português.
 - **Malha externa — `python/trainer.py`**: aprende (bandit UCB) por GOLPE da chefe (família de
   animações, `python/families.py`): a reação e o tempo desde a anticipation (defesa) e quantas vezes
   bater na recovery/idle (punição, custo = levou − k·causou). Grava em `python/attacks.json` (v2).
-- **Parkour — `python/parkour.py`**: fogo no chão -> argolas mágicas (`state["rings"]`, `player.ring`).
-  Agarrar é automático ao encostar (não há botão; E é Interact). Prioridade máxima no trainer e na FSM.
+- **Parkour — `python/parkour.py`**: fogo no chão (attackHit ~4x1,35 rente ao chão) -> gancho do
+  chicote: R2 no controle = ação `Engagement`, com cima + direção da chefe; encadeia na queda.
+  Argolas mágicas (`state["rings"]`) se existirem. Prioridade máxima no trainer e na FSM.
+- **Demonstração**: F8 com o trainer rodando grava em `training/demo.jsonl`; o log do MelonLoader
+  mostra "Você apertou: <ação>" para mapear botões do controle.
 - A chefe só é curada quando chega a 250 de vida (fim da luta); vida virtual do Penitente zerada não
   cura a chefe. Ela nunca pode chegar a 0 (morreria no save): plugin tem `boss_floor`.
 

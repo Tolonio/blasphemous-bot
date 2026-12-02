@@ -63,10 +63,13 @@ Feche o jogo e dê dois cliques em `build.bat`. Ele compila e já copia
   `dash_through` de 0,1 a 0,6 s antes. Custo = dano levado antes da recovery.
 - **Punição** (UCB por golpe): na recovery de cada golpe e no idle, anda até a chefe e bate
   0, 1, 2 ou 3 vezes. Custo = dano levado − k × dano causado (`--k`, padrão 0,5).
-- **Parkour do fogo** (`python/parkour.py`): quando o chão pega fogo, aparecem argolas mágicas.
-  Não há botão de agarrar: o Penitente se agarra sozinho ao encostar nelas. O bot anda até a
-  argola mais acessível, pula (com pulo duplo se precisar) e fica pendurado até o fogo passar.
-  Cada vez vai para `python/training/parkour.jsonl` (`--sem-argolas` desliga).
+- **Parkour do fogo** (`python/parkour.py`): quando o chão pega fogo (hitboxes largas rente ao
+  chão), o bot usa o **gancho do chicote** (R2 no controle = ação `Engagement` do jogo), segurando
+  cima + direção da chefe, e encadeia um gancho a cada queda, como na demonstração gravada.
+  Se houver argolas mágicas, pendura nelas. Cada fogo vai para `python/training/parkour.jsonl`.
+- **Demonstração**: com o trainer rodando, aperte F8 (o jogo volta a 1x) e jogue; tudo vai para
+  `python/training/demo.jsonl`, e o log do MelonLoader mostra "Você apertou: ..." com o nome da
+  ação de cada botão. F8 de novo devolve o controle ao bot.
 - Tudo é salvo em `python/training/` e continua de onde parou. O melhor vai para `attacks.json`.
 - `bash bot.sh relatorio` mostra o resumo: no topo, o **dano médio na chefe por luta** nas últimas 20.
   O aprendizado antigo (por animação) ficou em `python/training_v1/`.

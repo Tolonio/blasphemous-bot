@@ -69,6 +69,8 @@ internal static class InputInjector
         ["Weapon1"] = "Change Weapon Slot 1",
         ["Weapon2"] = "Change Weapon Slot 2",
         ["Weapon3"] = "Change Weapon Slot 3",
+        ["Engagement"] = "Engagement",   // suspeita: gancho do chicote (R2 no controle)
+        ["ChangeWeapon"] = "Change Weapon",
     };
     private static readonly Dictionary<string, string> GameToLogical =
         LogicalToGame.ToDictionary(kv => kv.Value, kv => kv.Key, StringComparer.OrdinalIgnoreCase);
@@ -348,6 +350,32 @@ internal static class InputInjector
         return -1;
     }
 
+    // Botões que a PESSOA aperta (bot desligado com F8): registra o nome no log para descobrirmos
+    // qual ação do jogo corresponde a cada botão do controle (ex.: R2 = gancho do chicote).
+    private static int _lastHuman;
+    private static List<KeyValuePair<int, string>> _allMasks;
+
+    private static void LogHumanPresses(int inputs)
+    {
+        int fresh = inputs & ~_lastHuman;
+        _lastHuman = inputs;
+        if (fresh == 0) return;
+        if (_allMasks == null)
+        {
+            _allMasks = new List<KeyValuePair<int, string>>();
+            try
+            {
+                foreach (var d in Resources.FindObjectsOfTypeAll<InputData>())
+                {
+                    try { if (d != null && d.mask != 0) _allMasks.Add(new(d.mask, d.name)); } catch { }
+                }
+            }
+            catch { }
+        }
+        var names = _allMasks.Where(kv => (kv.Key & fresh) != 0).Select(kv => kv.Value).Distinct();
+        MelonLogger.Msg($"[BlasBot] Você apertou: 0x{fresh:X} = {string.Join(" / ", names)}");
+    }
+
     private static void Post_ObtainInputs(InputSample __result)
     {
         Count("ObtainInputs", 0, null);
@@ -357,7 +385,12 @@ internal static class InputInjector
             try { _manager = UnityEngine.Object.FindObjectOfType<InputManager>(); } catch { }
         }
         LogMasksOnce();
-        if (!Enabled) return;
+        if (!Enabled)
+        {
+            try { LogHumanPresses(__result.inputs); } catch { }
+            return;
+        }
+        _lastHuman = 0;
         int add = 0;
         foreach (var kv in _buttons)
             if (kv.Value.Held) add |= MaskOf(kv.Key);

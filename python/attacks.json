@@ -7,7 +7,7 @@
       "punish": 0,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 678,
+      "_visto": 761,
       "_acerta_em": null
     },
     "BS201_moveRight": {
@@ -16,7 +16,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 117,
+      "_visto": 134,
       "_acerta_em": 0.93
     },
     "BS201_ATK02": {
@@ -25,7 +25,7 @@
       "punish": 1,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 228,
+      "_visto": 254,
       "_acerta_em": 2.63
     },
     "BS201_ATK02-01": {
@@ -34,7 +34,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 14,
+      "_visto": 19,
       "_acerta_em": null
     },
     "BS201_ATK01": {
@@ -43,34 +43,34 @@
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 71,
+      "_visto": 82,
       "_acerta_em": 0.79
     },
     "BS201_moveLeft": {
-      "reaction": "dash_away",
-      "delay": 0.45,
+      "reaction": "dash_through",
+      "delay": 0.6,
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 158,
+      "_visto": 179,
       "_acerta_em": 1.03
     },
     "BS201_ATK03": {
-      "reaction": "jump",
-      "delay": 0.65,
+      "reaction": "dash_through",
+      "delay": 0.75,
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 128,
+      "_visto": 139,
       "_acerta_em": 0.83
     },
     "BS201_ATK04": {
-      "reaction": "ignore",
-      "delay": 0.0,
+      "reaction": "dash_away",
+      "delay": 2.15,
       "punish": 1,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 32,
+      "_visto": 36,
       "_acerta_em": 2.74
     },
     "BS201_boss": {
@@ -79,7 +79,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 1,
+      "_visto": 2,
       "_acerta_em": 1.49
     },
     "BS201_ATK05": {
@@ -97,7 +97,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 3,
+      "_visto": 4,
       "_acerta_em": null
     }
   }

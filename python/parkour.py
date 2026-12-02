@@ -12,7 +12,11 @@ Enquanto houver fogo no chão ou argola pegável, o parkour tem prioridade:
   2. longe na horizontal     -> anda até ficar embaixo da argola mais acessível;
   3. perto                   -> pula (botão segurado = pulo alto), direcionando no ar;
   4. no ar, abaixo da argola -> segundo pulo (se o Penitente tiver pulo duplo);
-  5. fogo e nenhuma argola pegável -> pula sem parar (fica o mínimo possível no chão).
+  5. fogo e nenhuma argola pegável -> GANCHO DO CHICOTE (R2 no controle; ação "Engagement" do jogo):
+     segurando cima + direção da chefe, o Penitente lança a corrente e é puxado para o alto
+     (animações Player_MA201_*_TiltUp_WHIP_WhipGrappling -> WhipPull -> Flying). Na queda, lança de
+     novo (encadeia, como na demonstração do usuário). Se falhar GRAPPLE_GIVE_UP vezes seguidas no
+     episódio, volta a pular sem parar.
 Cada episódio (argolas apareceram -> sumiram) vai para training/parkour.jsonl.
 """
 import json
@@ -26,6 +30,10 @@ FIRE_MIN_W = 3.0     # largura mínima de uma hitbox de fogo no chão
 FIRE_MAX_H = 2.0
 FIRE_FLOOR_DY = 1.2  # hitbox com centro até isto acima do chão = fogo no chão
 STEER_GAIN = 1.5     # direção no ar: h = ganho * dx (limitado a ±1)
+GRAPPLE_BUTTON = "Engagement"  # R2 no controle (confirmar no log: "Você apertou: ...")
+GRAPPLE_CHECK = 0.6          # segundos para ver a animação do gancho depois de apertar
+GRAPPLE_COOLDOWN = 0.35
+GRAPPLE_GIVE_UP = 5          # falhas seguidas no episódio -> volta a pular
 
 
 def _clamp(x, lo=-1.0, hi=1.0):
@@ -42,7 +50,11 @@ class RingSeeker:
         self.air_jumped = False
         self.was_on = False
         self.floor_y = None         # altura do chão (menor y visto com o Penitente parado no chão)
-        self.total = {"episodios": 0, "tentativas": 0, "agarrou": 0, "dano": 0, "seg_pendurado": 0.0}
+        self.grapple_t = None       # quando apertou o gancho pela última vez (None = livre)
+        self.grapple_counted = False
+        self.grapple_fails = 0
+        self.total = {"episodios": 0, "tentativas": 0, "agarrou": 0, "dano": 0, "seg_pendurado": 0.0,
+                      "ganchos": 0, "ganchos_ok": 0}
 
     def floor_fire(self, s):
         """Quantas hitboxes de fogo há no chão (largas, baixas, rente ao chão)."""
@@ -66,12 +78,14 @@ class RingSeeker:
     def _start(self, t, n, s, fire):
         p = s["player"]
         self.ep = {"inicio": round(t, 2), "argolas": n, "fogo": fire, "tentativas": 0, "agarrou": 0,
-                   "pulos_no_fogo": 0, "seg_pendurado": 0.0, "dano": 0, "dano_pendurado": 0, "dano_no_chao": 0,
+                   "pulos_no_fogo": 0, "ganchos": 0, "ganchos_ok": 0, "seg_no_ar": 0.0, "seg_pendurado": 0.0, "dano": 0, "dano_pendurado": 0, "dano_no_chao": 0,
                    # diagnóstico: TODAS as argolas (pegável ou não) relativas ao Penitente no início
                    "argolas_todas": [[round(r[0] - p["x"], 2), round(r[1] - p["y"], 2), r[2], r[3]]
                                      for r in s.get("rings") or []][:10],
                    "chao_y": self.floor_y}
         self.jump_t = None
+        self.grapple_t = None
+        self.grapple_fails = 0
         self.jump_t = None
 
     def _finish(self, t):
@@ -79,7 +93,8 @@ class RingSeeker:
         ep["fim"] = round(t, 2)
         ep["seg_pendurado"] = round(ep["seg_pendurado"], 2)
         self.total["episodios"] += 1
-        for k in ("tentativas", "agarrou", "dano", "seg_pendurado"):
+        ep["seg_no_ar"] = round(ep["seg_no_ar"], 2)
+        for k in ("tentativas", "agarrou", "dano", "seg_pendurado", "ganchos", "ganchos_ok"):
             self.total[k] += ep[k]
         if self.log_path:
             try:
@@ -118,9 +133,34 @@ class RingSeeker:
             return True
         self.was_on = False
 
-        # 5) fogo sem argola pegável: pula sem parar para ficar pouco no chão
+        # 5) fogo sem argola pegável: gancho do chicote, encadeando na queda
         if not rings:
             grounded = self.floor_y is not None and p["y"] < self.floor_y + 0.3 and abs(p.get("vy", 0)) < 0.5
+            if not grounded:
+                self.ep["seg_no_ar"] += dt
+            anim = (p.get("anim") or {}).get("clip") or ""
+            grappling = "MA201" in anim or "WhipGrappling" in anim or "WhipPull" in anim
+            if self.grapple_t is not None:
+                if grappling and not self.grapple_counted:
+                    self.ep["ganchos_ok"] += 1       # deu certo: o Penitente está sendo puxado
+                    self.grapple_counted = True
+                    self.grapple_fails = 0
+                if t - self.grapple_t > GRAPPLE_CHECK and not grappling:
+                    if not self.grapple_counted:
+                        self.grapple_fails += 1      # apertou e nada aconteceu
+                    self.grapple_t = None            # livre para o próximo
+            if self.grapple_fails < GRAPPLE_GIVE_UP:
+                falling = p.get("vy", 0) < -1.0
+                if self.grapple_t is None and not grappling and (grounded or falling):
+                    boss = s.get("boss") or {}
+                    side = 1.0 if boss.get("x", p["x"]) >= p["x"] else -1.0
+                    self.bot.input(h=0.7 * side, v=1.0)   # cima + diagonal para a chefe (TiltUp)
+                    self.bot.tap(GRAPPLE_BUTTON, 3)
+                    self.grapple_t = t
+                    self.grapple_counted = False
+                    self.ep["ganchos"] += 1
+                return True
+            # gancho não funciona aqui: pula sem parar para ficar pouco no chão
             if grounded and (self.jump_t is None or t - self.jump_t > 0.15):
                 self.bot.input()
                 self.bot.tap("Jump", JUMP_FRAMES)
@@ -158,5 +198,5 @@ class RingSeeker:
 
     def summary(self):
         tt = self.total
-        return (f"Parkour (fogo/argolas): {tt['episodios']} vezes, {tt['tentativas']} pulos, agarrou {tt['agarrou']}, "
+        return (f"Parkour: ganchos certos {tt['ganchos_ok']}/{tt['ganchos']} | fogo/argolas: {tt['episodios']} vezes, {tt['tentativas']} pulos, agarrou {tt['agarrou']}, "
                 f"{tt['seg_pendurado']:.0f}s pendurado, dano durante {tt['dano']}")
