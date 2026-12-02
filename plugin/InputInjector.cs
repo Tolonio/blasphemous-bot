@@ -45,7 +45,8 @@ internal static class InputInjector
     private static readonly Dictionary<string, int> _maskByLogical = new(StringComparer.OrdinalIgnoreCase);
     private static bool _masksLogged;
     // Índices dos eixos de movimento dentro de InputSample.axes (-2 = ainda não procurado, -1 = não achado)
-    private static int _axisHIdx = -2, _axisVIdx = -2;
+    private static int _axisHIdx = -2, _axisVIdx = -2, _axisEngIdx = -2;
+    private static float[] _lastHumanAxes;
 
     // Cache: ponteiro do InputData -> nome do InputData no jogo
     private static readonly Dictionary<IntPtr, string> _ptrToName = new();
@@ -376,6 +377,21 @@ internal static class InputInjector
         MelonLogger.Msg($"[BlasBot] Você apertou: 0x{fresh:X} = {string.Join(" / ", names)}");
     }
 
+    /// <summary>Eixos que a PESSOA mexe (bot desligado): mostra o índice de cada gatilho/analógico.</summary>
+    private static void LogHumanAxes(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<float> axes)
+    {
+        if (axes == null) return;
+        int n = axes.Length;
+        if (_lastHumanAxes == null || _lastHumanAxes.Length != n) _lastHumanAxes = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float v = axes[i];
+            bool was = Mathf.Abs(_lastHumanAxes[i]) > 0.5f, now = Mathf.Abs(v) > 0.5f;
+            if (now && !was) MelonLogger.Msg($"[BlasBot] Você mexeu no eixo {i} = {v:0.00}" + (i == _axisEngIdx ? " (Engagement)" : ""));
+            _lastHumanAxes[i] = v;
+        }
+    }
+
     private static void Post_ObtainInputs(InputSample __result)
     {
         Count("ObtainInputs", 0, null);
@@ -388,6 +404,7 @@ internal static class InputInjector
         if (!Enabled)
         {
             try { LogHumanPresses(__result.inputs); } catch { }
+            try { LogHumanAxes(__result.axes); } catch { }
             return;
         }
         _lastHuman = 0;
@@ -401,6 +418,7 @@ internal static class InputInjector
 
         if (_axisHIdx == -2) _axisHIdx = FindAxisIndex("Move Horizontal");
         if (_axisVIdx == -2) _axisVIdx = FindAxisIndex("Move Vertical");
+        if (_axisEngIdx == -2) _axisEngIdx = FindAxisIndex("Engagement");
         try
         {
             var axes = __result.axes;
@@ -408,6 +426,9 @@ internal static class InputInjector
             {
                 if (_axisH != 0f && _axisHIdx >= 0 && _axisHIdx < axes.Length) axes[_axisHIdx] = _axisH;
                 if (_axisV != 0f && _axisVIdx >= 0 && _axisVIdx < axes.Length) axes[_axisVIdx] = _axisV;
+                // R2 (gancho do chicote) é um gatilho analógico: o jogo lê como eixo, não como bit
+                if (_axisEngIdx >= 0 && _axisEngIdx < axes.Length && _buttons.TryGetValue("Engagement", out var eng) && eng.Held)
+                    axes[_axisEngIdx] = 1f;
             }
         }
         catch { }
