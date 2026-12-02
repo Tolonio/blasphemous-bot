@@ -615,7 +615,8 @@ def current_speed():
 
 def run_once(learner):
     with BlasBot(host=args.host, port=args.port, timeout=120) as bot:
-        bot.sock.settimeout(60)          # jogo travado: sem estado por 60 s -> reconecta
+        # Sem timeout: no menu o jogo não manda estado, e reconectar repetidamente no menu derruba o
+        # jogo. Jogo travado é tratado pelo treino_noturno.sh (heartbeat parado -> fecha e relança).
         speed = current_speed()
         bot.god(True)
         bot.send(cmd="boss_floor", v=args.boss_floor)   # plugin antigo ignora

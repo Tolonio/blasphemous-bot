@@ -7,7 +7,7 @@
       "punish": 0,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 761,
+      "_visto": 827,
       "_acerta_em": null
     },
     "BS201_moveRight": {
@@ -16,16 +16,16 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 134,
+      "_visto": 150,
       "_acerta_em": 0.93
     },
     "BS201_ATK02": {
-      "reaction": "jump",
-      "delay": 2.35,
+      "reaction": "dash_away",
+      "delay": 2.45,
       "punish": 1,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 254,
+      "_visto": 273,
       "_acerta_em": 2.63
     },
     "BS201_ATK02-01": {
@@ -34,7 +34,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 19,
+      "_visto": 21,
       "_acerta_em": null
     },
     "BS201_ATK01": {
@@ -43,7 +43,7 @@
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 82,
+      "_visto": 91,
       "_acerta_em": 0.79
     },
     "BS201_moveLeft": {
@@ -52,7 +52,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 179,
+      "_visto": 193,
       "_acerta_em": 1.03
     },
     "BS201_ATK03": {
@@ -61,7 +61,7 @@
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 139,
+      "_visto": 148,
       "_acerta_em": 0.83
     },
     "BS201_ATK04": {
@@ -70,7 +70,7 @@
       "punish": 1,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 36,
+      "_visto": 38,
       "_acerta_em": 2.74
     },
     "BS201_boss": {
@@ -79,7 +79,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 2,
+      "_visto": 3,
       "_acerta_em": 1.49
     },
     "BS201_ATK05": {
@@ -88,7 +88,7 @@
       "punish": 0,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 10,
+      "_visto": 11,
       "_acerta_em": null
     },
     "BS201_ATK06": {
@@ -97,7 +97,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 4,
+      "_visto": 5,
       "_acerta_em": null
     }
   }
