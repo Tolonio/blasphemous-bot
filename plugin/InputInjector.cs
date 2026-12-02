@@ -12,8 +12,9 @@ namespace BlasBot;
 
 /// <summary>
 /// Controle virtual. Os botões "apertados" pelo bot são somados ao input real
-/// através de patches Harmony nos métodos GetButton/GetButtonDown/GetButtonUp/GetAxis
-/// do InputManager do jogo.
+/// através de patches Harmony em TODAS as sobrecargas de GetButton/GetButtonDown/
+/// GetButtonUp/GetAxis (e as variantes ...01) do InputManager que recebem um InputData.
+/// Os botões são identificados pelo NOME do InputData (o campo id vem 0 no jogo).
 /// </summary>
 internal static class InputInjector
 {
@@ -39,12 +40,17 @@ internal static class InputInjector
     private static readonly Dictionary<string, VButton> _buttons = new(StringComparer.OrdinalIgnoreCase);
     private static float _axisH, _axisV;
 
-    // id do InputData -> nome lógico ("Jump", "Attack", ...)
-    private static readonly Dictionary<int, string> _idToName = new();
-    private static int _axisHId = int.MinValue, _axisVId = int.MinValue;
-    public static readonly List<string> KnownInputs = new();
+    // InputManager do jogo (capturado na primeira chamada interceptada) e máscaras dos botões
+    private static InputManager _manager;
+    private static readonly Dictionary<string, int> _maskByLogical = new(StringComparer.OrdinalIgnoreCase);
+    private static bool _masksLogged;
+    // Índices dos eixos de movimento dentro de InputSample.axes (-2 = ainda não procurado, -1 = não achado)
+    private static int _axisHIdx = -2, _axisVIdx = -2;
 
-    // Diagnóstico: quantas vezes cada sobrecarga foi chamada
+    // Cache: ponteiro do InputData -> nome do InputData no jogo
+    private static readonly Dictionary<IntPtr, string> _ptrToName = new();
+
+    // Diagnóstico: quantas vezes cada sobrecarga foi chamada, e com quais inputs
     private static readonly Dictionary<string, int> _callCounts = new();
     public static bool Diagnostics = true;
 
@@ -64,6 +70,8 @@ internal static class InputInjector
         ["Weapon2"] = "Change Weapon Slot 2",
         ["Weapon3"] = "Change Weapon Slot 3",
     };
+    private static readonly Dictionary<string, string> GameToLogical =
+        LogicalToGame.ToDictionary(kv => kv.Value, kv => kv.Key, StringComparer.OrdinalIgnoreCase);
 
     // ---------- Inicialização ----------
 
@@ -71,60 +79,76 @@ internal static class InputInjector
     {
         var t = typeof(InputManager);
         var self = typeof(InputInjector);
-        int ok = 0;
+        var patched = new List<string>();
 
         foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.Instance))
         {
             if (m.DeclaringType != t) continue;
+            string kind = m.Name switch
+            {
+                "GetButton" or "GetButton01" => "Button",
+                "GetButtonDown" or "GetButtonDown01" => "ButtonDown",
+                "GetButtonUp" or "GetButtonUp01" => "ButtonUp",
+                "GetAxis" => "Axis",
+                _ => null,
+            };
+            if (kind == null) continue;
+
             var ps = m.GetParameters();
-            if (ps.Length != 1) continue;
-            var p = ps[0].ParameterType;
+            // Só sobrecargas cujo ÚLTIMO parâmetro é o InputData: (InputData), (InputsDefinition, InputData), (string, InputData)
+            if (ps.Length < 1 || ps.Length > 2 || ps[ps.Length - 1].ParameterType != typeof(InputData)) continue;
 
-            bool isButton = (m.Name == "GetButton" || m.Name == "GetButtonDown" || m.Name == "GetButtonUp") && m.ReturnType == typeof(bool);
-            bool isAxis = m.Name == "GetAxis" && m.ReturnType == typeof(float);
-            if (!isButton && !isAxis) continue;
+            string ret = m.ReturnType == typeof(bool) ? "Bool" : m.ReturnType == typeof(int) ? "Int" : m.ReturnType == typeof(float) ? "Float" : null;
+            if (ret == null) continue;
+            if (kind == "Axis" && ret != "Float") continue;
+            if (kind != "Axis" && ret == "Float") continue;
 
-            string post = null;
-            if (p == typeof(InputData)) post = $"Post_{m.Name}_Data";
-            else if (p == typeof(int)) post = $"Post_{m.Name}_Id";
-            if (post == null) continue;
+            string post = $"Post_{kind}_{ret}_{ps.Length}";
+            var pm = self.GetMethod(post, BindingFlags.Static | BindingFlags.NonPublic);
+            if (pm == null) continue;
 
+            string sig = $"{m.Name}({string.Join(",", ps.Select(p => p.ParameterType.Name))})";
             try
             {
-                harmony.Patch(m, postfix: new HarmonyMethod(self.GetMethod(post, BindingFlags.Static | BindingFlags.NonPublic)));
-                ok++;
+                harmony.Patch(m, postfix: new HarmonyMethod(pm));
+                patched.Add(sig);
             }
             catch (Exception e)
             {
-                MelonLogger.Warning($"[BlasBot] Falha ao patchear {m}: {e.Message}");
+                MelonLogger.Warning($"[BlasBot] Falha ao patchear {sig}: {e.Message}");
             }
         }
-        MelonLogger.Msg($"[BlasBot] {ok} métodos do InputManager interceptados");
+        MelonLogger.Msg($"[BlasBot] {patched.Count} métodos do InputManager interceptados: {string.Join(", ", patched)}");
+
+        // Caminho principal: o InputManager pede ao wrapper (Rewired) um InputSample por frame,
+        // com uma máscara de bits dos botões apertados. Somamos os bits do bot nessa máscara.
+        int nw = 0;
+        foreach (var wt in new[] { typeof(RewiredInputWrapper), typeof(UnityInputWrapper) })
+        {
+            foreach (var m in wt.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (m.Name != "ObtainInputs" || m.ReturnType != typeof(InputSample)) continue;
+                try
+                {
+                    harmony.Patch(m, postfix: new HarmonyMethod(self.GetMethod(nameof(Post_ObtainInputs), BindingFlags.Static | BindingFlags.NonPublic)));
+                    nw++;
+                }
+                catch (Exception e) { MelonLogger.Warning($"[BlasBot] Falha ao patchear {wt.Name}.ObtainInputs: {e.Message}"); }
+            }
+        }
+        MelonLogger.Msg($"[BlasBot] {nw} métodos ObtainInputs interceptados");
     }
 
-    /// <summary>Descobre os ids dos InputData do jogo. Chamado quando o jogo já carregou.</summary>
-    public static bool TryMapInputs()
+    /// <summary>Lista os InputData carregados agora (para o "hello" e diagnóstico).</summary>
+    public static List<string> ListInputs()
     {
-        if (_idToName.Count > 0) return true;
-        var all = Resources.FindObjectsOfTypeAll<InputData>();
-        if (all == null || all.Length == 0) return false;
-
-        KnownInputs.Clear();
-        foreach (var d in all)
+        try
         {
-            string n = d.name;
-            int id;
-            try { id = d.id; } catch { continue; }
-            KnownInputs.Add($"{n}={id}");
-
-            foreach (var kv in LogicalToGame)
-                if (kv.Value == n) _idToName[id] = kv.Key;
-
-            if (n == "Move Horizontal +") _axisHId = id;
-            if (n == "Move Vertical +") _axisVId = id;
+            return Resources.FindObjectsOfTypeAll<InputData>()
+                .Select(d => { try { return d.name; } catch { return null; } })
+                .Where(n => !string.IsNullOrEmpty(n)).Distinct().OrderBy(n => n).ToList();
         }
-        MelonLogger.Msg($"[BlasBot] InputData encontrados ({all.Length}): {string.Join(", ", KnownInputs)}");
-        return _idToName.Count > 0;
+        catch { return new List<string>(); }
     }
 
     // ---------- API usada pelo BotMod ----------
@@ -201,103 +225,179 @@ internal static class InputInjector
 
     // ---------- Lógica de consulta ----------
 
-    private static bool Query(string method, int id)
+    private static string NameOf(InputData d)
     {
-        if (!_idToName.TryGetValue(id, out var logical)) return false;
+        if (d == null) return null;
+        try
+        {
+            IntPtr p = d.Pointer;
+            if (_ptrToName.TryGetValue(p, out var n)) return n;
+            n = d.name ?? "";
+            _ptrToName[p] = n;
+            return n;
+        }
+        catch { return null; }
+    }
+
+    private static bool Query(string kind, string gameName)
+    {
+        if (gameName == null || !GameToLogical.TryGetValue(gameName, out var logical)) return false;
         if (!_buttons.TryGetValue(logical, out var b)) return false;
         int f = Time.frameCount;
 
-        switch (method)
+        switch (kind)
         {
-            case "GetButton":
+            case "Button":
                 return b.Held;
-            case "GetButtonDown":
+            case "ButtonDown":
                 // "down" vale para o frame inteiro em que foi lido pela primeira vez
                 if (b.PendingDown) { b.PendingDown = false; b.DownFrame = f; }
                 return b.DownFrame == f;
-            case "GetButtonUp":
+            case "ButtonUp":
                 if (b.PendingUp) { b.PendingUp = false; b.UpFrame = f; }
                 return b.UpFrame == f;
         }
         return false;
     }
 
-    private static void Count(string key)
+    private static void Count(string kind, int nparams, string name)
     {
         if (!Diagnostics) return;
+        string key = nparams == 0 ? kind : $"{kind}/{nparams}[{name}]";
         _callCounts.TryGetValue(key, out int c);
         _callCounts[key] = c + 1;
     }
 
-    // ---------- Postfixes (um por método, sem depender de __originalMethod) ----------
-
-    private static void Post_GetButton_Data(InputData __0, ref bool __result)
+    private static bool Button(InputManager mgr, string kind, int nparams, InputData d)
     {
-        Count("GetButton(InputData)");
-        if (!Enabled || __result || __0 == null) return;
-        int id;
-        try { id = __0.id; } catch { return; }
-        if (Query("GetButton", id)) __result = true;
+        if (_manager == null && mgr != null) _manager = mgr;
+        string n = NameOf(d);
+        Count(kind, nparams, n);
+        return Enabled && Query(kind, n);
     }
 
-    private static void Post_GetButton_Id(int __0, ref bool __result)
+    private static void Axis(InputManager mgr, int nparams, InputData d, ref float result)
     {
-        Count("GetButton(int)");
-        if (!Enabled || __result) return;
-        if (Query("GetButton", __0)) __result = true;
+        if (_manager == null && mgr != null) _manager = mgr;
+        string n = NameOf(d);
+        Count("Axis", nparams, n);
+        if (!Enabled || n == null) return;
+        // Aceita "Move Horizontal", "Move Horizontal +" etc.
+        if (n.StartsWith("Move Horizontal", StringComparison.OrdinalIgnoreCase) && _axisH != 0f) result = _axisH;
+        else if (n.StartsWith("Move Vertical", StringComparison.OrdinalIgnoreCase) && _axisV != 0f) result = _axisV;
     }
 
-    private static void Post_GetButtonDown_Data(InputData __0, ref bool __result)
+    // ---------- Injeção no InputSample ----------
+
+    private static int MaskOf(string logical)
     {
-        Count("GetButtonDown(InputData)");
-        if (!Enabled || __result || __0 == null) return;
-        int id;
-        try { id = __0.id; } catch { return; }
-        if (Query("GetButtonDown", id)) __result = true;
+        if (_maskByLogical.TryGetValue(logical, out int m) && m != 0) return m;
+        string gameName = LogicalToGame[logical];
+        m = 0;
+        try { if (_manager != null) m = _manager.FindInputMaskByName(gameName); } catch { }
+        if (m == 0)
+        {
+            try
+            {
+                var d = _manager != null ? _manager.FindInputByName(gameName) : null;
+                if (d == null) d = Resources.FindObjectsOfTypeAll<InputData>().FirstOrDefault(x => x != null && x.name == gameName);
+                if (d != null) m = d.mask;
+            }
+            catch { }
+        }
+        _maskByLogical[logical] = m;
+        return m;
     }
 
-    private static void Post_GetButtonDown_Id(int __0, ref bool __result)
+    private static void LogMasksOnce()
     {
-        Count("GetButtonDown(int)");
-        if (!Enabled || __result) return;
-        if (Query("GetButtonDown", __0)) __result = true;
+        if (_masksLogged || _manager == null) return;
+        _masksLogged = true;
+        var parts = LogicalToGame.Keys.Select(k => $"{k}=0x{MaskOf(k):X}");
+        MelonLogger.Msg($"[BlasBot] Máscaras dos botões: {string.Join(", ", parts)}");
     }
 
-    private static void Post_GetButtonUp_Data(InputData __0, ref bool __result)
+    private static int FindAxisIndex(string prefix)
     {
-        Count("GetButtonUp(InputData)");
-        if (!Enabled || __result || __0 == null) return;
-        int id;
-        try { id = __0.id; } catch { return; }
-        if (Query("GetButtonUp", id)) __result = true;
+        if (_manager == null) return -2;
+        var tried = new List<string>();
+        try
+        {
+            foreach (var d in Resources.FindObjectsOfTypeAll<InputData>())
+            {
+                if (d == null || !d.name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (var n in new[] { d.name, d.rawInputName, d.defaultRawInputName, d.GetInputName() })
+                {
+                    if (string.IsNullOrEmpty(n)) continue;
+                    int id = -1;
+                    try { id = _manager.FindAxisID(n); } catch { }
+                    tried.Add($"{n}->{id}");
+                    if (id >= 0) { MelonLogger.Msg($"[BlasBot] Eixo '{prefix}' = índice {id} (via '{n}')"); return id; }
+                }
+            }
+            foreach (var n in new[] { prefix, prefix.Replace(" ", "") })
+            {
+                int id = -1;
+                try { id = _manager.FindAxisID(n); } catch { }
+                tried.Add($"{n}->{id}");
+                if (id >= 0) { MelonLogger.Msg($"[BlasBot] Eixo '{prefix}' = índice {id} (via '{n}')"); return id; }
+            }
+        }
+        catch { }
+        MelonLogger.Msg($"[BlasBot] Eixo '{prefix}' não achado. Tentativas: {string.Join(", ", tried)}");
+        return -1;
     }
 
-    private static void Post_GetButtonUp_Id(int __0, ref bool __result)
+    private static void Post_ObtainInputs(InputSample __result)
     {
-        Count("GetButtonUp(int)");
-        if (!Enabled || __result) return;
-        if (Query("GetButtonUp", __0)) __result = true;
-    }
-
-    private static void Post_GetAxis_Data(InputData __0, ref float __result)
-    {
-        Count("GetAxis(InputData)");
-        if (!Enabled || __0 == null) return;
-        int id;
-        try { id = __0.id; } catch { return; }
-        ApplyAxis(id, ref __result);
-    }
-
-    private static void Post_GetAxis_Id(int __0, ref float __result)
-    {
-        Count("GetAxis(int)");
+        Count("ObtainInputs", 0, null);
+        if (__result == null) return;
+        if (_manager == null)
+        {
+            try { _manager = UnityEngine.Object.FindObjectOfType<InputManager>(); } catch { }
+        }
+        LogMasksOnce();
         if (!Enabled) return;
-        ApplyAxis(__0, ref __result);
+        int add = 0;
+        foreach (var kv in _buttons)
+            if (kv.Value.Held) add |= MaskOf(kv.Key);
+        if (add != 0)
+        {
+            try { __result.inputs |= add; } catch { }
+        }
+
+        if (_axisHIdx == -2) _axisHIdx = FindAxisIndex("Move Horizontal");
+        if (_axisVIdx == -2) _axisVIdx = FindAxisIndex("Move Vertical");
+        try
+        {
+            var axes = __result.axes;
+            if (axes != null)
+            {
+                if (_axisH != 0f && _axisHIdx >= 0 && _axisHIdx < axes.Length) axes[_axisHIdx] = _axisH;
+                if (_axisV != 0f && _axisVIdx >= 0 && _axisVIdx < axes.Length) axes[_axisVIdx] = _axisV;
+            }
+        }
+        catch { }
     }
 
-    private static void ApplyAxis(int id, ref float result)
-    {
-        if (id == _axisHId && _axisH != 0f) result = _axisH;
-        else if (id == _axisVId && _axisV != 0f) result = _axisV;
-    }
+    // ---------- Postfixes (um por formato de assinatura) ----------
+    // _1: método(InputData)            -> InputData é __0
+    // _2: método(algo, InputData)      -> InputData é __1
+
+    private static void Post_Button_Bool_1(InputManager __instance, InputData __0, ref bool __result) { if (Button(__instance, "Button", 1, __0)) __result = true; }
+    private static void Post_Button_Bool_2(InputManager __instance, InputData __1, ref bool __result) { if (Button(__instance, "Button", 2, __1)) __result = true; }
+    private static void Post_ButtonDown_Bool_1(InputManager __instance, InputData __0, ref bool __result) { if (Button(__instance, "ButtonDown", 1, __0)) __result = true; }
+    private static void Post_ButtonDown_Bool_2(InputManager __instance, InputData __1, ref bool __result) { if (Button(__instance, "ButtonDown", 2, __1)) __result = true; }
+    private static void Post_ButtonUp_Bool_1(InputManager __instance, InputData __0, ref bool __result) { if (Button(__instance, "ButtonUp", 1, __0)) __result = true; }
+    private static void Post_ButtonUp_Bool_2(InputManager __instance, InputData __1, ref bool __result) { if (Button(__instance, "ButtonUp", 2, __1)) __result = true; }
+
+    private static void Post_Button_Int_1(InputManager __instance, InputData __0, ref int __result) { if (Button(__instance, "Button", 1, __0)) __result = 1; }
+    private static void Post_Button_Int_2(InputManager __instance, InputData __1, ref int __result) { if (Button(__instance, "Button", 2, __1)) __result = 1; }
+    private static void Post_ButtonDown_Int_1(InputManager __instance, InputData __0, ref int __result) { if (Button(__instance, "ButtonDown", 1, __0)) __result = 1; }
+    private static void Post_ButtonDown_Int_2(InputManager __instance, InputData __1, ref int __result) { if (Button(__instance, "ButtonDown", 2, __1)) __result = 1; }
+    private static void Post_ButtonUp_Int_1(InputManager __instance, InputData __0, ref int __result) { if (Button(__instance, "ButtonUp", 1, __0)) __result = 1; }
+    private static void Post_ButtonUp_Int_2(InputManager __instance, InputData __1, ref int __result) { if (Button(__instance, "ButtonUp", 2, __1)) __result = 1; }
+
+    private static void Post_Axis_Float_1(InputManager __instance, InputData __0, ref float __result) => Axis(__instance, 1, __0, ref __result);
+    private static void Post_Axis_Float_2(InputManager __instance, InputData __1, ref float __result) => Axis(__instance, 2, __1, ref __result);
 }

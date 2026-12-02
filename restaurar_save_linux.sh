@@ -3,9 +3,9 @@
 set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(ls -d "$ROOT"/backup-save/2* | sort | tail -1)"
-for base in "$HOME/.local/share/Steam" "$HOME/.steam/steam"; do
+for base in "$HOME/.local/share/Steam" "$HOME/.steam/steam" "$HOME/.steam/root" "$HOME/snap/steam/common/.local/share/Steam" "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" "$HOME/.var/app/com.valvesoftware.Steam/data/Steam"; do
   D="$base/steamapps/compatdata/2114740/pfx/drive_c/users/steamuser/AppData/LocalLow/The Game Kitchen/Blasphemous 2"
-  [ -d "$(dirname "$(dirname "$D")")" ] && DEST="$D" && break
+  [ -d "$base/steamapps/compatdata/2114740/pfx" ] && DEST="$D" && break
 done
 [ -z "$DEST" ] && { echo "Abra o jogo uma vez antes."; exit 1; }
 echo "De:   $SRC"; echo "Para: $DEST"; read -p "Continuar? (s/n) " r; [ "$r" = "s" ] || exit 0

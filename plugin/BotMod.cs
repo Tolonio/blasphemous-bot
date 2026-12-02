@@ -43,7 +43,6 @@ public class BotMod : MelonMod
     private GameObject _lastPlayer;
 
     private float _nextDiag;
-    private bool _inputsMapped;
 
     public override void OnInitializeMelon()
     {
@@ -99,7 +98,6 @@ public class BotMod : MelonMod
         }
 
         if (!Application.runInBackground) Application.runInBackground = true;
-        if (!_inputsMapped) _inputsMapped = InputInjector.TryMapInputs();
 
         ProcessCommands();
         InputInjector.Tick();
@@ -119,11 +117,11 @@ public class BotMod : MelonMod
 
         if (InputInjector.Diagnostics && Time.unscaledTime >= _nextDiag)
         {
-            _nextDiag = Time.unscaledTime + 10f;
+            _nextDiag = Time.unscaledTime + 5f;
             var counts = InputInjector.TakeCallCounts();
             if (counts.Count > 0)
             {
-                var sb = new StringBuilder("[BlasBot] Chamadas ao InputManager (10s): ");
+                var sb = new StringBuilder("[BlasBot] Chamadas ao InputManager (5s): ");
                 foreach (var kv in counts) sb.Append(kv.Key).Append('=').Append(kv.Value).Append("  ");
                 LoggerInstance.Msg(sb.ToString());
             }
@@ -326,11 +324,13 @@ public class BotMod : MelonMod
     private string BuildHello()
     {
         var sb = new StringBuilder();
-        sb.Append("{\"type\":\"hello\",\"version\":\"0.1.0\",\"inputs\":[");
-        for (int i = 0; i < InputInjector.KnownInputs.Count; i++)
+        var inputs = InputInjector.ListInputs();
+        LoggerInstance.Msg($"[BlasBot] InputData carregados ({inputs.Count}): {string.Join(", ", inputs)}");
+        sb.Append("{\"type\":\"hello\",\"version\":\"0.2.0\",\"inputs\":[");
+        for (int i = 0; i < inputs.Count; i++)
         {
             if (i > 0) sb.Append(',');
-            Str(sb, InputInjector.KnownInputs[i]);
+            Str(sb, inputs[i]);
         }
         sb.Append("]}");
         return sb.ToString();
