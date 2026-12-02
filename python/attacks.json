@@ -7,7 +7,7 @@
       "punish": 0,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 827,
+      "_visto": 900,
       "_acerta_em": null
     },
     "BS201_moveRight": {
@@ -16,16 +16,16 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 150,
+      "_visto": 164,
       "_acerta_em": 0.93
     },
     "BS201_ATK02": {
-      "reaction": "dash_away",
-      "delay": 2.45,
+      "reaction": "jump",
+      "delay": 2.35,
       "punish": 1,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 273,
+      "_visto": 294,
       "_acerta_em": 2.63
     },
     "BS201_ATK02-01": {
@@ -34,7 +34,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 21,
+      "_visto": 22,
       "_acerta_em": null
     },
     "BS201_ATK01": {
@@ -43,7 +43,7 @@
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 91,
+      "_visto": 100,
       "_acerta_em": 0.79
     },
     "BS201_moveLeft": {
@@ -52,7 +52,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 193,
+      "_visto": 211,
       "_acerta_em": 1.03
     },
     "BS201_ATK03": {
@@ -61,7 +61,7 @@
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 148,
+      "_visto": 161,
       "_acerta_em": 0.83
     },
     "BS201_ATK04": {
@@ -70,7 +70,7 @@
       "punish": 1,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 38,
+      "_visto": 40,
       "_acerta_em": 2.74
     },
     "BS201_boss": {
@@ -88,7 +88,7 @@
       "punish": 0,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 11,
+      "_visto": 14,
       "_acerta_em": null
     },
     "BS201_ATK06": {
@@ -97,7 +97,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 5,
+      "_visto": 7,
       "_acerta_em": null
     }
   }

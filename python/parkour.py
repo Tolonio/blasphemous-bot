@@ -34,6 +34,20 @@ GRAPPLE_BUTTON = "Engagement"  # R2 no controle (confirmar no log: "Você aperto
 GRAPPLE_CHECK = 0.6          # segundos para ver a animação do gancho depois de apertar
 GRAPPLE_COOLDOWN = 0.35
 GRAPPLE_GIVE_UP = 5          # falhas seguidas no episódio -> volta a pular
+GRAPPLE_FRAMES = 6           # quadros segurando o R2
+WEAPON_SLOTS = ["Weapon1", "Weapon2", "Weapon3"]   # o gancho só existe com o CHICOTE na mão
+SWITCH_WAIT = 0.6            # segundos para a troca de arma aparecer na animação
+
+
+def weapon_of(anim):
+    """Arma na mão pela animação do Penitente: 'WHIP', outra (ex.: 'RAPIER') ou None (neutra)."""
+    a = (anim or "").upper()
+    if "WHIP" in a:
+        return "WHIP"
+    for w in ("RAPIER", "CENSER", "BLADE", "SWORD", "MEACULPA"):
+        if w in a:
+            return w
+    return None
 
 
 def _clamp(x, lo=-1.0, hi=1.0):
@@ -53,6 +67,9 @@ class RingSeeker:
         self.grapple_t = None       # quando apertou o gancho pela última vez (None = livre)
         self.grapple_counted = False
         self.grapple_fails = 0
+        self.whip_slot = None       # atalho de arma que equipa o chicote (descoberto na hora)
+        self.slot_try = 0
+        self.switch_t = None
         self.total = {"episodios": 0, "tentativas": 0, "agarrou": 0, "dano": 0, "seg_pendurado": 0.0,
                       "ganchos": 0, "ganchos_ok": 0}
 
@@ -78,7 +95,8 @@ class RingSeeker:
     def _start(self, t, n, s, fire):
         p = s["player"]
         self.ep = {"inicio": round(t, 2), "argolas": n, "fogo": fire, "tentativas": 0, "agarrou": 0,
-                   "pulos_no_fogo": 0, "ganchos": 0, "ganchos_ok": 0, "seg_no_ar": 0.0, "seg_pendurado": 0.0, "dano": 0, "dano_pendurado": 0, "dano_no_chao": 0,
+                   "pulos_no_fogo": 0, "trocas_de_arma": 0, "arma": weapon_of((p.get("anim") or {}).get("clip")),
+                   "ganchos": 0, "ganchos_ok": 0, "seg_no_ar": 0.0, "seg_pendurado": 0.0, "dano": 0, "dano_pendurado": 0, "dano_no_chao": 0,
                    # diagnóstico: TODAS as argolas (pegável ou não) relativas ao Penitente no início
                    "argolas_todas": [[round(r[0] - p["x"], 2), round(r[1] - p["y"], 2), r[2], r[3]]
                                      for r in s.get("rings") or []][:10],
@@ -86,7 +104,6 @@ class RingSeeker:
         self.jump_t = None
         self.grapple_t = None
         self.grapple_fails = 0
-        self.jump_t = None
 
     def _finish(self, t):
         ep, self.ep = self.ep, None
@@ -140,6 +157,23 @@ class RingSeeker:
                 self.ep["seg_no_ar"] += dt
             anim = (p.get("anim") or {}).get("clip") or ""
             grappling = "MA201" in anim or "WhipGrappling" in anim or "WhipPull" in anim
+            # o gancho só existe com o chicote: se a animação mostra outra arma, troca (descobre o atalho)
+            wpn = weapon_of(anim)
+            if self.switch_t is not None and wpn == "WHIP":
+                self.whip_slot = WEAPON_SLOTS[self.slot_try % len(WEAPON_SLOTS)]
+                self.switch_t = None
+            if wpn is not None and wpn != "WHIP" and not grappling:
+                if self.switch_t is None or t - self.switch_t > SWITCH_WAIT:
+                    if self.switch_t is not None:
+                        self.slot_try += 1               # esse atalho não era o chicote
+                    slot = self.whip_slot or WEAPON_SLOTS[self.slot_try % len(WEAPON_SLOTS)]
+                    if self.whip_slot and self.switch_t is not None:
+                        self.whip_slot = None            # o atalho guardado parou de funcionar
+                    self.bot.input()
+                    self.bot.tap(slot, 3)
+                    self.switch_t = t
+                    self.ep["trocas_de_arma"] += 1
+                return True
             if self.grapple_t is not None:
                 if grappling and not self.grapple_counted:
                     self.ep["ganchos_ok"] += 1       # deu certo: o Penitente está sendo puxado
@@ -155,7 +189,7 @@ class RingSeeker:
                     boss = s.get("boss") or {}
                     side = 1.0 if boss.get("x", p["x"]) >= p["x"] else -1.0
                     self.bot.input(h=0.7 * side, v=1.0)   # cima + diagonal para a chefe (TiltUp)
-                    self.bot.tap(GRAPPLE_BUTTON, 3)
+                    self.bot.tap(GRAPPLE_BUTTON, GRAPPLE_FRAMES)
                     self.grapple_t = t
                     self.grapple_counted = False
                     self.ep["ganchos"] += 1
@@ -198,5 +232,5 @@ class RingSeeker:
 
     def summary(self):
         tt = self.total
-        return (f"Parkour: ganchos certos {tt['ganchos_ok']}/{tt['ganchos']} | fogo/argolas: {tt['episodios']} vezes, {tt['tentativas']} pulos, agarrou {tt['agarrou']}, "
+        return (f"Parkour: chicote no atalho {self.whip_slot or '?'} | ganchos certos {tt['ganchos_ok']}/{tt['ganchos']} | fogo/argolas: {tt['episodios']} vezes, {tt['tentativas']} pulos, agarrou {tt['agarrou']}, "
                 f"{tt['seg_pendurado']:.0f}s pendurado, dano durante {tt['dano']}")

@@ -53,7 +53,7 @@ def boss_script():
 
 def serve(c):
     st = {"px": 0.0, "py": 0.0, "vy": 0.0, "air_jumps": 1, "ring": None, "bx": 3.0, "bhp": BOSS_HP, "dmg": 0,
-          "h": 0.0, "v": 0.0, "grapple": 0, "pull_until": -1.0, "dodge": 0, "god": False, "atk": 0, "jump": 0, "next_fire": 0.0}
+          "h": 0.0, "v": 0.0, "grapple": 0, "pull_until": -1.0, "weapon": "Rapier", "dodge": 0, "god": False, "atk": 0, "jump": 0, "next_fire": 0.0}
     buf, t = b"", 0.0
     c.setblocking(False)
     c.sendall(b'{"type":"hello"}\n')
@@ -80,6 +80,8 @@ def serve(c):
                 st["v"] = m.get("v", 0)
             elif cmd == "tap" and m["button"] == "Jump":
                 st["jump"] += 1
+            elif cmd == "tap" and m["button"] in ("Weapon1", "Weapon2", "Weapon3"):
+                st["weapon"] = "WHIP" if m["button"] == "Weapon2" else "Rapier"   # chicote no atalho 2
             elif cmd == "tap" and m["button"] == "Engagement":
                 st["grapple"] += 1
             elif cmd == "tap" and m["button"] == "Dash":
@@ -105,7 +107,7 @@ def serve(c):
         # gancho do chicote (R2/Engagement) com cima: puxa o Penitente para o alto em direção à chefe
         while st["grapple"] > 0:
             st["grapple"] -= 1
-            if st["v"] > 0.5 and st["ring"] is None:
+            if st["v"] > 0.5 and st["ring"] is None and st["weapon"] == "WHIP":
                 st["vy"] = 11.0
                 st["pull_until"] = t + 0.45
                 st["h"] = 1.0 if st["bx"] >= st["px"] else -1.0
@@ -144,7 +146,7 @@ def serve(c):
                 occ_t0, hit_done = t, False
         s = {"type": "state", "t": round(t, 4), "ut": time.time(), "ts": 1, "bot": True,
              "player": {"anim": {"clip": "Player_MA201_MidAir_TiltUp_WHIP_WhipPull_NoChain"
-                                 if t < st["pull_until"] else "Player_Idle"},
+                                 if t < st["pull_until"] else "Player_IdleWieldingLightWeapon_" + st["weapon"]},
                         "x": st["px"], "y": st["py"], "vx": st["h"] * 5, "vy": st["vy"], "hp": 270, "maxhp": 270,
                         "dmg": st["dmg"], "ring": st["ring"] is not None},
              "rings": [[rx, ry, 0.5, 1] for rx, ry in rings],
