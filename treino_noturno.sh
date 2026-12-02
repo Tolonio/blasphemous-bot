@@ -6,8 +6,9 @@
 #   bash treino_noturno.sh stop      # para tudo (o aprendizado fica salvo)
 #
 # O que ele faz:
-# - Impede o notebook de suspender (inclusive ao fechar a tampa) com systemd-inhibit, só
-#   enquanto o treino roda. Nenhuma configuração do sistema é alterada.
+# - Impede o notebook de suspender (inclusive ao fechar a tampa) e ignora um toque no botão de
+#   ligar (systemd-inhibit), só enquanto o treino roda. Segurar o botão ~4 s ainda desliga.
+#   Nenhuma configuração do sistema é alterada.
 # - Roda python/trainer.py (3x) com log em python/training/trainer.log.
 # - Watchdog a cada 30 s:
 #     * jogo fechou/crashou  -> relança pela Steam;
@@ -78,7 +79,7 @@ run() {
 case "${1:-}" in
   start)
     if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then echo "Já está rodando (pid $(cat "$PIDF"))."; exit 0; fi
-    nohup setsid systemd-inhibit --what=sleep:idle:handle-lid-switch --who=BlasBot \
+    nohup setsid systemd-inhibit --what=sleep:idle:handle-lid-switch:handle-power-key --who=BlasBot \
       --why="Treino do BlasBot" --mode=block bash "$0" _run >> "$LOG" 2>&1 < /dev/null &
     sleep 2
     echo "Treino noturno iniciado (pid $(cat "$PIDF" 2>/dev/null)). Log: python/training/trainer.log"

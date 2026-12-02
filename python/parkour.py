@@ -4,11 +4,15 @@ O plugin manda  state["rings"] = [[x, y, raio, pegável], ...]  e  state["player
 No jogo não existe botão de agarrar: o Penitente se agarra sozinho ao encostar na argola
 (habilidade MagicRingClimb). Então o bot só precisa chegar perto e pular na direção dela.
 
-Enquanto houver argola pegável, o parkour tem prioridade:
+O FOGO NO CHÃO (visto no jogo real): várias hitboxes "attackHit" de ~4 de largura e ~1,35 de
+altura rente ao chão, cobrindo a arena; tira 45 de vida a cada ~0,4 s de quem está no chão.
+
+Enquanto houver fogo no chão ou argola pegável, o parkour tem prioridade:
   1. já pendurado            -> fica parado (não aperta nada) até as argolas sumirem;
   2. longe na horizontal     -> anda até ficar embaixo da argola mais acessível;
   3. perto                   -> pula (botão segurado = pulo alto), direcionando no ar;
-  4. no ar, abaixo da argola -> segundo pulo (se o Penitente tiver pulo duplo).
+  4. no ar, abaixo da argola -> segundo pulo (se o Penitente tiver pulo duplo);
+  5. fogo e nenhuma argola pegável -> pula sem parar (fica o mínimo possível no chão).
 Cada episódio (argolas apareceram -> sumiram) vai para training/parkour.jsonl.
 """
 import json
@@ -18,6 +22,9 @@ REACH_X = 1.2        # distância horizontal para começar o pulo
 JUMP_FRAMES = 14     # quadros segurando o pulo (pulo alto)
 AIR_JUMP_AFTER = 0.30  # segundos depois do pulo para tentar o pulo duplo
 RETRY_AFTER = 1.1    # se não agarrou, tenta de novo depois disso
+FIRE_MIN_W = 3.0     # largura mínima de uma hitbox de fogo no chão
+FIRE_MAX_H = 2.0
+FIRE_FLOOR_DY = 1.2  # hitbox com centro até isto acima do chão = fogo no chão
 STEER_GAIN = 1.5     # direção no ar: h = ganho * dx (limitado a ±1)
 
 
@@ -34,7 +41,18 @@ class RingSeeker:
         self.jump_t = None
         self.air_jumped = False
         self.was_on = False
+        self.floor_y = None         # altura do chão (menor y visto com o Penitente parado no chão)
         self.total = {"episodios": 0, "tentativas": 0, "agarrou": 0, "dano": 0, "seg_pendurado": 0.0}
+
+    def floor_fire(self, s):
+        """Quantas hitboxes de fogo há no chão (largas, baixas, rente ao chão)."""
+        if self.floor_y is None:
+            return 0
+        n = 0
+        for h in s.get("hazards") or []:
+            if h.get("w", 0) >= FIRE_MIN_W and h.get("h", 9) <= FIRE_MAX_H and h["y"] - self.floor_y < FIRE_FLOOR_DY:
+                n += 1
+        return n
 
     @staticmethod
     def grabbable(s):
@@ -45,9 +63,15 @@ class RingSeeker:
             self.ep["dano"] += delta
             self.ep["dano_pendurado" if self.was_on else "dano_no_chao"] += delta
 
-    def _start(self, t, n):
-        self.ep = {"inicio": round(t, 2), "argolas": n, "tentativas": 0, "agarrou": 0,
-                   "seg_pendurado": 0.0, "dano": 0, "dano_pendurado": 0, "dano_no_chao": 0}
+    def _start(self, t, n, s, fire):
+        p = s["player"]
+        self.ep = {"inicio": round(t, 2), "argolas": n, "fogo": fire, "tentativas": 0, "agarrou": 0,
+                   "pulos_no_fogo": 0, "seg_pendurado": 0.0, "dano": 0, "dano_pendurado": 0, "dano_no_chao": 0,
+                   # diagnóstico: TODAS as argolas (pegável ou não) relativas ao Penitente no início
+                   "argolas_todas": [[round(r[0] - p["x"], 2), round(r[1] - p["y"], 2), r[2], r[3]]
+                                     for r in s.get("rings") or []][:10],
+                   "chao_y": self.floor_y}
+        self.jump_t = None
         self.jump_t = None
 
     def _finish(self, t):
@@ -71,13 +95,17 @@ class RingSeeker:
         rings = self.grabbable(s)
         p = s["player"]
         on = bool(p.get("ring"))
-        if not rings and not on:
+        if not on and abs(p.get("vy", 0)) < 0.05 and (self.floor_y is None or p["y"] < self.floor_y + 0.3):
+            self.floor_y = p["y"] if self.floor_y is None else min(self.floor_y, p["y"])
+        fire = self.floor_fire(s)
+        if not rings and not on and not fire:
             if self.ep is not None:
                 self._finish(t)
             self.was_on = False
             return False
         if self.ep is None:
-            self._start(t, len(rings))
+            self._start(t, len(rings), s, fire)
+        self.ep["fogo"] = max(self.ep["fogo"], fire)
 
         # 1) pendurado: não mexe em nada (o jogo mantém o Penitente na argola)
         if on:
@@ -89,6 +117,16 @@ class RingSeeker:
             self.bot.input()
             return True
         self.was_on = False
+
+        # 5) fogo sem argola pegável: pula sem parar para ficar pouco no chão
+        if not rings:
+            grounded = self.floor_y is not None and p["y"] < self.floor_y + 0.3 and abs(p.get("vy", 0)) < 0.5
+            if grounded and (self.jump_t is None or t - self.jump_t > 0.15):
+                self.bot.input()
+                self.bot.tap("Jump", JUMP_FRAMES)
+                self.jump_t = t
+                self.ep["pulos_no_fogo"] += 1
+            return True
 
         # argola mais acessível: acima (ou na altura) do Penitente, perto na horizontal
         px, py = p["x"], p["y"]
@@ -120,5 +158,5 @@ class RingSeeker:
 
     def summary(self):
         tt = self.total
-        return (f"Parkour nas argolas: {tt['episodios']} vezes, {tt['tentativas']} pulos, agarrou {tt['agarrou']}, "
+        return (f"Parkour (fogo/argolas): {tt['episodios']} vezes, {tt['tentativas']} pulos, agarrou {tt['agarrou']}, "
                 f"{tt['seg_pendurado']:.0f}s pendurado, dano durante {tt['dano']}")

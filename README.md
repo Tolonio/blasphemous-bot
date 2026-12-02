@@ -77,7 +77,8 @@ bash treino_noturno.sh start    # segundo plano; pode fechar o terminal
 bash treino_noturno.sh status   # rodando? último estado, log e topo do relatório
 bash treino_noturno.sh stop
 ```
-- Bloqueia a suspensão (inclusive ao fechar a tampa) com `systemd-inhibit` só enquanto roda;
+- Bloqueia a suspensão (inclusive ao fechar a tampa) e ignora um toque no botão de ligar
+  (segurar ~4 s ainda desliga) com `systemd-inhibit` só enquanto roda;
   nenhuma configuração do sistema é alterada. Log em `python/training/trainer.log`.
 - Se o jogo fechar, relança pela Steam; se travar (10 min sem estado), fecha e relança;
   com 2 crashes em 1 hora cai de 3x para 2x (`python/training/speed.txt`).

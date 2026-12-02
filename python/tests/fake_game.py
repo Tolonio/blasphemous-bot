@@ -21,6 +21,7 @@ import time
 ap = argparse.ArgumentParser()
 ap.add_argument("--port", type=int, default=7790)
 ap.add_argument("--rate", type=float, default=10.0, help="frames de jogo por frame real (aceleração)")
+ap.add_argument("--no-rings", action="store_true", help="fogo no chão sem argolas")
 args = ap.parse_args()
 
 FPS = 60
@@ -87,7 +88,8 @@ def serve(c):
         # ---- física
         t += 1 / FPS
         fire_on = fam == "BS201_ATK05" and "attack" in clip
-        rings = [(st["bx"] + rx, ry) for rx, ry in RINGS] if fam == "BS201_ATK05" and "recovery" not in clip else []
+        rings = [(st["bx"] + rx, ry) for rx, ry in RINGS] \
+            if fam == "BS201_ATK05" and "recovery" not in clip and not args.no_rings else []
         # pulo / argola
         while st["jump"] > 0:
             st["jump"] -= 1
@@ -136,7 +138,9 @@ def serve(c):
              "rings": [[rx, ry, 0.5, 1] for rx, ry in rings],
              "boss": {"name": "BS201", "x": st["bx"], "y": 0, "hp": st["bhp"], "maxhp": BOSS_HP,
                       "anims": [{"clip": "Empty Anim", "nt": 0}, {"clip": clip, "nt": (t - clip_t0) / dur}]},
-             "hazards": []}
+             # fogo como no jogo real: hitboxes attackHit 4 x 1,35 rente ao chão, cobrindo a arena
+             "hazards": [{"name": "attackHit", "x": st["bx"] + k * 3.95, "y": 0.19, "w": 4, "h": 1.35,
+                          "parry": False} for k in range(-4, 5)] if fire_on else []}
         try:
             c.sendall((json.dumps(s) + "\n").encode())
         except OSError:
