@@ -10,6 +10,10 @@ Responda em português.
 - **Malha externa — `python/trainer.py`**: aprende (bandit UCB) por GOLPE da chefe (família de
   animações, `python/families.py`): a reação e o tempo desde a anticipation (defesa) e quantas vezes
   bater na recovery/idle (punição, custo = levou − k·causou). Grava em `python/attacks.json` (v2).
+- **Parkour — `python/parkour.py`**: fogo no chão -> argolas mágicas (`state["rings"]`, `player.ring`).
+  Agarrar é automático ao encostar (não há botão; E é Interact). Prioridade máxima no trainer e na FSM.
+- A chefe só é curada quando chega a 250 de vida (fim da luta); vida virtual do Penitente zerada não
+  cura a chefe. Ela nunca pode chegar a 0 (morreria no save): plugin tem `boss_floor`.
 
 ## Como operar pelo terminal
 Sempre a partir da raiz do repositório:

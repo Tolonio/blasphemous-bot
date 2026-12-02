@@ -46,6 +46,7 @@ public class BotMod : MelonMod
 
     private float _nextDiag;
     private ArenaReturn _arena;
+    private readonly Rings _rings = new();
     private int _bossFloor;     // vida mínima da chefe (treino: ela nunca morre de verdade)
 
     public override void OnInitializeMelon()
@@ -80,6 +81,7 @@ public class BotMod : MelonMod
         _attackHits = Array.Empty<AttackHit>();
         _playerAnimator = null; _lastPlayer = null;
         _nextBossSearch = 0; _nextHitSearch = 0;
+        _rings.SceneLoaded();
         _arena?.SceneLoaded();
     }
 
@@ -115,6 +117,7 @@ public class BotMod : MelonMod
             TrackDamage();
             RefreshBoss();
             RefreshHits();
+            _rings.Refresh();
             _arena.Tick(PlayerHealth(out _), _bossHealth != null);
             EnforceBossFloor();
         }
@@ -424,6 +427,7 @@ public class BotMod : MelonMod
         sb.Append(",\"face\":"); F(sb, Mathf.Sign(player.transform.lossyScale.x));
         sb.Append(",\"hp\":").Append(php).Append(",\"maxhp\":").Append(pmax);
         sb.Append(",\"dmg\":").Append(_dmgTaken);
+        sb.Append(",\"ring\":").Append(_rings.OnRing(player) ? "true" : "false");
         sb.Append(",\"anim\":"); AnimJson(sb, _playerAnimator);
         sb.Append('}');
 
@@ -452,6 +456,7 @@ public class BotMod : MelonMod
         else sb.Append("null");
 
         // Perigos ativos (hitboxes de ataque que não são do jogador)
+        _rings.AppendJson(sb, pp);
         sb.Append(",\"hazards\":[");
         bool firstHit = true;
         foreach (var hit in _attackHits)

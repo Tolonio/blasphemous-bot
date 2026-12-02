@@ -16,6 +16,7 @@ Estados
     ATACAR     no alcance e seguro: um golpe por janela (cooldown)
     PUNIR      logo após esquivar sem levar dano: sequência curta de golpes
     CURAR      vida baixa e nenhum perigo por perto
+    ARGOLA     fogo no chão: vai até as argolas mágicas e fica pendurado (parkour.py)
 
 Parâmetros ajustáveis ficam em fsm_params.json (criado na primeira execução).
 Saídas em python/training/:
@@ -36,6 +37,7 @@ import time
 
 from blasbot import BlasBot, main_anim
 from families import Tracker, punish_window
+from parkour import RingSeeker
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--speed", type=float, default=1.0)
@@ -119,6 +121,8 @@ class FSM:
         self.state_dmg = 0
         # ataque atual da chefe
         self.tr = Tracker()                     # golpe atual (família) e fase
+        self.pk = RingSeeker(bot, log_path=os.path.join(OUT, "fsm_parkour.jsonl"))
+        self.prev_t = None
         self.clip, self.reacted, self.punish_seq = None, False, -1
         # temporizadores
         self.busy_until = self.next_attack = self.next_dodge = self.next_heal = 0.0
@@ -185,6 +189,8 @@ class FSM:
     def step(self, s):
         P = self.P
         self.t = s["t"]
+        dt = 0.0 if self.prev_t is None else max(0.0, min(0.2, self.t - self.prev_t))
+        self.prev_t = self.t
         p, boss = s["player"], s.get("boss")
 
         # dano neste passo (usa o contador do plugin se existir)
@@ -199,6 +205,7 @@ class FSM:
             self.dodge_dmg += delta
             self.dmg_by_state[self.state] += delta
             self.dmg_by_clip[self.clip or "-"] += delta
+            self.pk.note_damage(delta)
             if self.ep_t0 is not None:
                 self.ep_dmg += delta
                 self.vlife -= delta
@@ -245,6 +252,11 @@ class FSM:
             self.punish_seq = self.tr.seq
             self.punish_left = int(learned_punish)
             self.punish_until = self.t + P["punish_window"]
+
+        # 0) fogo no chão com argolas na tela: parkour tem prioridade
+        if self.pk.step(s, self.t, dt):
+            self.go("ARGOLA", "pendurado" if p.get("ring") else "indo para a argola")
+            return
 
         # 1) ESQUIVAR trava tudo até acabar
         if self.state == "ESQUIVAR":

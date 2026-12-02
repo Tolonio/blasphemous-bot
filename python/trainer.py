@@ -46,6 +46,7 @@ import time
 
 from blasbot import BlasBot, main_anim
 from families import Tracker, is_attack, is_idle, is_intro, punish_window
+from parkour import RingSeeker
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--speed", type=float, default=3.0, help="velocidade do jogo (padrão 3x)")
@@ -57,6 +58,7 @@ ap.add_argument("--boss-floor", type=int, default=120, help="piso de vida da che
 ap.add_argument("--max-episode", type=float, default=240.0, help="segundos de jogo até encerrar uma luta empatada")
 ap.add_argument("--out", default="training", help="pasta de saída")
 ap.add_argument("--attacks", default="attacks.json")
+ap.add_argument("--sem-argolas", action="store_true", help="desliga o parkour nas argolas (fogo no chão)")
 ap.add_argument("--host", default="127.0.0.1")
 ap.add_argument("--port", type=int, default=7777)
 args = ap.parse_args()
@@ -68,6 +70,7 @@ EP_PATH = os.path.join(OUT, "vidas.csv")       # uma linha por vida (virtual) do
 EV_PATH = os.path.join(OUT, "events.jsonl")
 REPORT_PATH = os.path.join(OUT, "relatorio.txt")
 HEART_PATH = os.path.join(OUT, "heartbeat")
+PARKOUR_PATH = os.path.join(OUT, "parkour.jsonl")   # cada vez que as argolas aparecem
 HAZ_PATH = os.path.join(OUT, "dano_perigos.jsonl")   # cada dano + perigos ativos (para o fogo)
 SPEED_PATH = os.path.join(OUT, "speed.txt")
 TTY = sys.stdout.isatty()
@@ -240,6 +243,8 @@ class Trainer:
         self.next_report = time.time() + 10
         self.next_status = 0.0
         self.no_boss_since = None
+        self.pk = RingSeeker(bot, log_path=PARKOUR_PATH, enabled=not args.sem_argolas)
+        self.prev_t = None
         self.ev = open(EV_PATH, "a", encoding="utf-8")
         self.hz = open(HAZ_PATH, "a", encoding="utf-8")
         new = not os.path.exists(EP_PATH)
@@ -345,6 +350,8 @@ class Trainer:
     # ---------------------------------------------------------------- passo
     def step(self, s):
         self.t = s["t"]
+        dt = 0.0 if self.prev_t is None else max(0.0, min(0.2, self.t - self.prev_t))
+        self.prev_t = self.t
         p, boss = s["player"], s.get("boss")
 
         if "dmg" not in p:
@@ -404,11 +411,13 @@ class Trainer:
         if delta > 0:
             self.ep_dmg += delta
             self.vlife -= delta
+            self.pk.note_damage(delta)
             # registro para estudar o fogo/perigos que ficam no chão (parkour)
             self.hz.write(json.dumps({
                 "ep": self.ep, "t": round(self.t, 3), "dmg": delta, "fam": self.tr.fam, "fase": self.tr.phase,
                 "desde": round(self.tr.since(self.t), 2), "boss_hp": boss["hp"],
-                "pen": [round(p["x"], 2), round(p["y"], 2), round(p.get("vy", 0), 2)],
+                "pen": [round(p["x"], 2), round(p["y"], 2), round(p.get("vy", 0), 2)], "argola": p.get("ring"),
+                "argolas": [[round(r[0] - p["x"], 2), round(r[1] - p["y"], 2), r[3]] for r in s.get("rings") or []][:8],
                 "chefe": [round(boss["x"], 2), round(boss["y"], 2)],
                 "perigos": [[h["name"][:28], round(h["x"] - p["x"], 2), round(h["y"] - p["y"], 2),
                              round(h["w"], 2), round(h["h"], 2)] for h in s.get("hazards", [])][:12]},
@@ -429,6 +438,10 @@ class Trainer:
             self.end_episode("D", boss["hp"]); return
         if self.t - self.ep_t0 > args.max_episode:
             self.end_episode("E", boss["hp"]); return
+
+        # --- parkour: fogo no chão e argolas na tela -> pendura (tem prioridade sobre tudo)
+        if self.pk.step(s, self.t, dt):
+            return
 
         # --- defesa aprendida para este golpe (tempo desde o início da ocorrência)
         cand = o["def"] if o else "auto"
@@ -531,7 +544,7 @@ class Trainer:
                 pun, dealt, taken = (f"({tried} t)" if tried else "-"), "-", "-"
             lines.append(f"{name[:16]:16s} {d['seen']:6d} {d['mirror']:7d} {hit:>9s} {best or 'auto':>18s} "
                          f"{(f'{mean:.0f}' if mean is not None else '-'):>9s} {auto:>5s} | {pun:>7s} {dealt:>10s} {taken:>9s}")
-        lines += ["", "acerta em = mediana do 1º acerto desde o início do golpe (anticipation).",
+        lines += ["", self.pk.summary(), "", "acerta em = mediana do 1º acerto desde o início do golpe (anticipation).",
                   "punição = golpes na recovery/idle; custo = levou - k * causou."]
         with open(REPORT_PATH, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
