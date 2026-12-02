@@ -38,6 +38,9 @@ GRAPPLE_GIVE_UP = 5          # falhas seguidas no episódio -> volta a pular (co
 # nomeia. Enquanto não se sabe qual é, o bot testa um candidato por gancho (comando set_axis) e,
 # quando o Penitente é puxado, salva o índice certo em AXIS_FILE.
 AXIS_CANDIDATES = [i for i in range(1, 20) if i not in (0, 3)]   # 0/3 = mover horizontal/vertical
+# No jogo real nenhum eixo 1..19 funcionou: o R2 é lido pelo Rewired (IsInputDown/IsInputPressed),
+# que o plugin agora intercepta. A descoberta de eixo fica desligada.
+AXIS_DISCOVERY = False
 GRAPPLE_FRAMES = 6           # quadros segurando o R2
 WEAPON_SLOTS = ["Weapon1", "Weapon2", "Weapon3"]   # o gancho só existe com o CHICOTE na mão
 SWITCH_WAIT = 0.6            # segundos para a troca de arma aparecer na animação
@@ -191,7 +194,7 @@ class RingSeeker:
             if self.grapple_t is not None:
                 if grappling and not self.grapple_counted:
                     self.ep["ganchos_ok"] += 1       # deu certo: o Penitente está sendo puxado
-                    if self.axis_ok is None and self.axis_cur is not None:
+                    if AXIS_DISCOVERY and self.axis_ok is None and self.axis_cur is not None:
                         self.axis_ok = self.axis_cur     # achamos o eixo do R2: guarda para sempre
                         self.ep["eixo_r2"] = self.axis_ok
                         if self.axis_file:
@@ -206,13 +209,13 @@ class RingSeeker:
                     if not self.grapple_counted:
                         self.grapple_fails += 1      # apertou e nada aconteceu
                     self.grapple_t = None            # livre para o próximo
-            limit = GRAPPLE_GIVE_UP if self.axis_ok is not None else len(AXIS_CANDIDATES) + 2
+            limit = GRAPPLE_GIVE_UP if (self.axis_ok is not None or not AXIS_DISCOVERY) else len(AXIS_CANDIDATES) + 2
             if self.grapple_fails < limit:
                 falling = p.get("vy", 0) < -1.0
                 if self.grapple_t is None and not grappling and (grounded or falling):
                     boss = s.get("boss") or {}
                     side = 1.0 if boss.get("x", p["x"]) >= p["x"] else -1.0
-                    if self.axis_ok is None:             # ainda descobrindo o eixo do R2: próximo candidato
+                    if AXIS_DISCOVERY and self.axis_ok is None:   # descobrindo o eixo do R2: próximo candidato
                         self.axis_cur = AXIS_CANDIDATES[self.axis_try % len(AXIS_CANDIDATES)]
                         self.axis_try += 1
                         self.bot.send(cmd="set_axis", name="Engagement", v=self.axis_cur)

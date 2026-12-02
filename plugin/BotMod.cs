@@ -47,7 +47,8 @@ public class BotMod : MelonMod
     private float _nextDiag;
     private ArenaReturn _arena;
     private readonly Rings _rings = new();
-    private int _bossFloor;     // vida mínima da chefe (treino: ela nunca morre de verdade)
+    private int _bossFloor;     // vida mínima da chefe (treino: ela nunca morre de verdade). Fica até F11/comando.
+    private AutoStart _auto;
 
     public override void OnInitializeMelon()
     {
@@ -56,6 +57,9 @@ public class BotMod : MelonMod
         Application.runInBackground = true;
         InputInjector.ApplyPatches(HarmonyInstance);
         _arena = new ArenaReturn(LoggerInstance);
+        _auto = new AutoStart(LoggerInstance);
+        _arena.AutoMode = _auto.Enabled;
+        if (_auto.Enabled) _bossFloor = 400;   // treino automático: a chefe nunca morre
         _server = new BotServer(Port);
         try
         {
@@ -83,12 +87,20 @@ public class BotMod : MelonMod
         _nextBossSearch = 0; _nextHitSearch = 0;
         _rings.SceneLoaded();
         _arena?.SceneLoaded();
+        _auto?.SceneLoaded(sceneName);
     }
 
     public override void OnUpdate()
     {
         // Atalhos de teclado (funcionam mesmo sem cliente conectado)
         if (UnityEngine.Input.GetKeyDown(KeyCode.F7)) _arena.Toggle();
+        if (UnityEngine.Input.GetKeyDown(KeyCode.F6)) { _auto.Set(!_auto.Enabled); _arena.AutoMode = _auto.Enabled; }
+        if (UnityEngine.Input.GetKeyDown(KeyCode.F11))
+        {
+            _bossFloor = 0;
+            LoggerInstance.Msg("[BlasBot] Piso de vida da chefe DESLIGADO (agora ela pode morrer de verdade)");
+        }
+        _auto.Tick();
         if (UnityEngine.Input.GetKeyDown(KeyCode.F8))
         {
             InputInjector.Enabled = !InputInjector.Enabled;
@@ -171,7 +183,7 @@ public class BotMod : MelonMod
                 InputInjector.ReleaseAll();
                 InputInjector.Enabled = false;
                 _desiredTimeScale = 1f;
-                _bossFloor = 0;          // sem bot: a luta volta a ser de verdade
+                // o piso da chefe NÃO sai ao desconectar (uma reconexão rápida já a deixou morrer); só F11
                 break;
 
             case "enable":
@@ -208,6 +220,12 @@ public class BotMod : MelonMod
 
             case "god":
                 _god = root.GetProperty("v").GetBoolean();
+                break;
+
+            case "auto":
+                // {"cmd":"auto","v":true}: continua o save e vai até a arena sozinho
+                _auto.Set(root.GetProperty("v").GetBoolean());
+                _arena.AutoMode = _auto.Enabled;
                 break;
 
             case "boss_floor":

@@ -7,17 +7,17 @@
       "punish": 0,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 1300,
+      "_visto": 1694,
       "_acerta_em": null
     },
     "BS201_moveRight": {
-      "reaction": "jump",
-      "delay": 0.85,
+      "reaction": "dash_through",
+      "delay": 0.35,
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 242,
-      "_acerta_em": 0.93
+      "_visto": 322,
+      "_acerta_em": 0.86
     },
     "BS201_ATK02": {
       "reaction": "dash_through",
@@ -25,7 +25,7 @@
       "punish": 1,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 442,
+      "_visto": 592,
       "_acerta_em": 2.63
     },
     "BS201_ATK02-01": {
@@ -34,7 +34,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 32,
+      "_visto": 42,
       "_acerta_em": null
     },
     "BS201_ATK01": {
@@ -43,7 +43,7 @@
       "punish": 2,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 141,
+      "_visto": 180,
       "_acerta_em": 0.79
     },
     "BS201_moveLeft": {
@@ -52,7 +52,7 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 312,
+      "_visto": 407,
       "_acerta_em": 1.19
     },
     "BS201_ATK03": {
@@ -61,8 +61,8 @@
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 228,
-      "_acerta_em": 0.83
+      "_visto": 301,
+      "_acerta_em": 0.78
     },
     "BS201_ATK04": {
       "reaction": "ignore",
@@ -70,7 +70,7 @@
       "punish": 3,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 55,
+      "_visto": 74,
       "_acerta_em": 3.0
     },
     "BS201_boss": {
@@ -79,8 +79,8 @@
       "punish": null,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 5,
-      "_acerta_em": 1.49
+      "_visto": 6,
+      "_acerta_em": 1.62
     },
     "BS201_ATK05": {
       "reaction": "ignore",
@@ -88,8 +88,8 @@
       "punish": 0,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 30,
-      "_acerta_em": null
+      "_visto": 41,
+      "_acerta_em": 0.11
     },
     "BS201_ATK06": {
       "reaction": "ignore",
@@ -97,7 +97,7 @@
       "punish": 2,
       "min_dist": 0.0,
       "max_dist": 99.0,
-      "_visto": 12,
+      "_visto": 15,
       "_acerta_em": null
     }
   }

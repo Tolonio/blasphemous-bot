@@ -15,8 +15,8 @@
 #     * jogo travado (aberto, mas sem estado por 10 min depois de ter mandado) -> fecha e relança;
 #     * 2 crashes em 1 h     -> passa para 2x (python/training/speed.txt);
 #     * trainer morreu       -> reinicia.
-#   ATENÇÃO: depois de relançar, o jogo para no menu. O bot só espera: alguém precisa carregar o
-#   save e levar o Penitente até a Crescencia de novo (o retorno à arena só age após morte).
+#   Depois de relançar, o plugin (modo automático, arquivo Modding/config/BlasBot_auto.txt) aperta
+#   "Continuar" no menu e teleporta o Penitente até a arena da Crescencia. F6 no jogo desliga.
 set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PY="$ROOT/python"
@@ -33,9 +33,13 @@ game_running() { pgrep -f "$GAME_RE" >/dev/null; }
 launch_game() { log "abrindo o jogo pela Steam"; (setsid flatpak run com.valvesoftware.Steam "$STEAM_URL" >/dev/null 2>&1 &); }
 heartbeat() { cat "$TR/heartbeat" 2>/dev/null || echo 0; }
 
+GAME_CFG="$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Blasphemous 2/Modding/config"
+
 run() {
   echo $$ > "$PIDF"
   log "início (pid $$). Suspensão bloqueada enquanto isto roda."
+  # modo automático do plugin: no menu aperta Continuar e teleporta o Penitente até a arena
+  mkdir -p "$GAME_CFG" 2>/dev/null && echo ligado > "$GAME_CFG/BlasBot_auto.txt"
   local tpid=0 last_launch=0 was_running=0 crashes=()
   trap 'log "parando"; [ "$tpid" -gt 0 ] && kill -INT "$tpid" 2>/dev/null; wait "$tpid" 2>/dev/null; exit 0' TERM INT
   while true; do
@@ -69,7 +73,7 @@ run() {
       if [ $((now - last_launch)) -gt 180 ]; then
         launch_game
         last_launch=$now
-        log "LEMBRETE: o jogo abre no menu; o Penitente precisa ser levado até a Crescencia (o bot espera)."
+        log "modo automático: o plugin vai continuar o save e levar o Penitente até a arena"
       fi
     fi
     sleep 30 & wait $!

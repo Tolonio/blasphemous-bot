@@ -10,7 +10,7 @@ Deixe o Penitente na arena da chefe (luta começada) e rode:
 Como funciona
 - O Penitente fica invencível, mas o treinador conta o dano numa "vida virtual".
   Vida virtual zerou = vida perdida: só o Penitente "renasce", a CHEFE CONTINUA com a vida que tem.
-  Uma LUTA vai da chefe cheia até ela chegar a --win-hp (250 de 3750, ~7%), para o bot ver
+  Uma LUTA vai da chefe cheia até ela chegar a --win-hp (500 de 3750, ~13%), para o bot ver
   todas as fases; só aí cura tudo e começa outra. Menos vidas gastas por luta = melhor.
   A chefe nunca chega a 0 (morreria de verdade no save); o plugin ainda garante um piso (--boss-floor).
 - As animações da chefe são agrupadas por golpe (família, veja families.py):
@@ -52,9 +52,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--speed", type=float, default=3.0, help="velocidade do jogo (padrão 3x)")
 ap.add_argument("--reset", action="store_true", help="esquece o aprendizado anterior")
 ap.add_argument("--k", type=float, default=0.5, help="peso do dano causado na chefe no custo da punição")
-ap.add_argument("--win-hp", type=int, default=250,
+ap.add_argument("--win-hp", type=int, default=500,
                 help="vitória quando a vida da chefe cai a este valor (perto do fim, para ver todas as fases;\n                     nunca deixe chegar a 0: ela morreria de verdade no save)")
-ap.add_argument("--boss-floor", type=int, default=120, help="piso de vida da chefe garantido pelo plugin")
+ap.add_argument("--boss-floor", type=int, default=400, help="piso de vida da chefe garantido pelo plugin (fica até F11)")
 ap.add_argument("--max-episode", type=float, default=240.0, help="segundos de jogo até encerrar uma luta empatada")
 ap.add_argument("--out", default="training", help="pasta de saída")
 ap.add_argument("--attacks", default="attacks.json")
@@ -632,14 +632,15 @@ def run_once(learner):
         speed = current_speed()
         bot.god(True)
         bot.send(cmd="boss_floor", v=args.boss_floor)   # plugin antigo ignora
+        bot.send(cmd="auto", v=True)                    # continua o save e vai à arena sozinho
         eixo = args.eixo_r2
         if eixo is None and os.path.exists(os.path.join(OUT, "eixo_r2.txt")):
             try:
                 eixo = int(open(os.path.join(OUT, "eixo_r2.txt")).read().strip())
             except ValueError:
                 eixo = None
-        if eixo is not None:
-            bot.send(cmd="set_axis", name="Engagement", v=eixo)
+        # sem eixo conhecido: -1 desliga a escrita de eixo (o R2 vai pelo Rewired, IsInputDown/Pressed)
+        bot.send(cmd="set_axis", name="Engagement", v=eixo if eixo is not None else -1)
         bot.timescale(speed)
         bot.enable(True)
         tr = Trainer(bot, learner)

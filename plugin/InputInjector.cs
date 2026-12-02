@@ -140,6 +140,22 @@ internal static class InputInjector
             }
         }
         MelonLogger.Msg($"[BlasBot] {nw} métodos ObtainInputs interceptados");
+
+        // Algumas ações (ex.: Engagement = R2, gancho do chicote) não têm bit nem eixo no InputSample:
+        // o jogo pergunta direto ao wrapper do Rewired (IsInputDown/IsInputPressed/IsInputReleased).
+        // E a tela de título usa IsAnyButtonPressed.
+        int nr = 0;
+        foreach (var (name, post) in new[] { ("IsInputDown", nameof(Post_IsInputDown)), ("IsInputPressed", nameof(Post_IsInputPressed)),
+                                             ("IsInputReleased", nameof(Post_IsInputReleased)), ("IsAnyButtonPressed", nameof(Post_IsAnyButtonPressed)) })
+        {
+            foreach (var m in typeof(RewiredInputWrapper).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (m.Name != name || m.ReturnType != typeof(bool)) continue;
+                try { harmony.Patch(m, postfix: new HarmonyMethod(self.GetMethod(post, BindingFlags.Static | BindingFlags.NonPublic))); nr++; }
+                catch (Exception e) { MelonLogger.Warning($"[BlasBot] Falha ao patchear RewiredInputWrapper.{name}: {e.Message}"); }
+            }
+        }
+        MelonLogger.Msg($"[BlasBot] {nr} métodos IsInput*/IsAnyButtonPressed do Rewired interceptados");
     }
 
     /// <summary>Lista os InputData carregados agora (para o "hello" e diagnóstico).</summary>
@@ -467,6 +483,21 @@ internal static class InputInjector
             }
         }
         catch { }
+    }
+
+    // ---------- Rewired: perguntas diretas por InputData ----------
+    private static void Post_IsInputDown(InputData __0, ref bool __result) { if (RewiredQuery("ButtonDown", __0)) __result = true; }
+    private static void Post_IsInputPressed(InputData __0, ref bool __result) { if (RewiredQuery("Button", __0)) __result = true; }
+    private static void Post_IsInputReleased(InputData __0, ref bool __result) { if (RewiredQuery("ButtonUp", __0)) __result = true; }
+    private static void Post_IsAnyButtonPressed(ref bool __result)
+    {
+        if (Enabled && _buttons.Values.Any(b => b.Held)) __result = true;
+    }
+    private static bool RewiredQuery(string kind, InputData d)
+    {
+        string n = NameOf(d);
+        Count("Rw" + kind, 1, n);
+        return Enabled && Query(kind, n);
     }
 
     // ---------- Postfixes (um por formato de assinatura) ----------

@@ -22,6 +22,11 @@ internal sealed class ArenaReturn
     private readonly string _file;
 
     public bool Enabled = true;
+    /// <summary>Modo automático: em jogo, fora da arena e sem chefe por alguns segundos -> teleporta.</summary>
+    public bool AutoMode;
+    private float _noBossSince = -1f;
+    private float _nextAutoTry;
+    private int _autoTries;
     public string ArenaRoom { get; private set; } = "";
     private int _arenaEntry = -1;
 
@@ -103,6 +108,31 @@ internal sealed class ArenaReturn
             _tries = 0;
         }
         _bossWasPresent = bossPresent;
+
+        // 4) Modo automático: acabou de carregar o save (ou está fora da arena) -> vai para a arena
+        if (AutoMode && !_diedInArena && ArenaRoom != "" && playerHp > 0)
+        {
+            if (bossPresent) { _noBossSince = -1f; _autoTries = 0; }
+            else
+            {
+                if (_noBossSince < 0) _noBossSince = Time.unscaledTime;
+                if (Time.unscaledTime - _noBossSince > 6f && Time.unscaledTime >= _nextAutoTry)
+                {
+                    _nextAutoTry = Time.unscaledTime + (_autoTries < 3 ? 15f : 120f);
+                    var where = CurrentRoomName();
+                    if (where != null && where != ArenaRoom)
+                    {
+                        _autoTries++;
+                        try
+                        {
+                            _log.Msg($"[BlasBot] Modo automático: em {where}, teleportando para a arena {ArenaRoom} (porta {_arenaEntry})");
+                            CoreCache.PlayerSpawn.TeleportPlayer(new SceneEntryID { scene = ArenaRoom, entryId = _arenaEntry }, false, null);
+                        }
+                        catch (Exception e) { _log.Warning($"[BlasBot] Teleporte falhou: {e.Message}"); }
+                    }
+                }
+            }
+        }
 
         if (!Enabled || !_diedInArena || playerHp <= 0) return;
         if (_aliveSince < 0) _aliveSince = Time.unscaledTime;
